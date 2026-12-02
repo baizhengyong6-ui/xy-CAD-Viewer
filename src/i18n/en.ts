@@ -72,6 +72,12 @@ export default {
     showAll: 'Show all',
     frozen: 'Frozen',
     off: 'Off',
+    search: 'Search layers',
+    isolate: 'Isolate',
+    restore: 'Restore',
+    noMatch: 'No layers match that name.',
+    freeze: 'Freeze',
+    thaw: 'Thaw',
   },
   tabs: {
     close: 'Close tab',

@@ -64,6 +64,12 @@ import {
 } from '../shell/mobile'
 import { configureTouchSnap } from '../shell/touchSnap'
 import {
+  captureVisibility,
+  isolateVisibility,
+  restoreVisibility,
+  type LayerVisibilityMap,
+} from './layers'
+import {
   canOpenAnotherTab,
   findTabByName,
   tabLimit,
@@ -176,6 +182,7 @@ export function useCadApp() {
     notice: '',
     tool: 'select' as ToolId,
     layers: [] as LayerRow[],
+    canRestoreLayers: false,
     layouts: [] as LayoutRow[],
     activeLayoutId: '',
     properties: [] as PropertyRow[],
@@ -199,6 +206,7 @@ export function useCadApp() {
   let selectionListener: (() => void) | null = null
   const tabIds = new WeakMap<object, string>()
   let tabSequence = 1
+  const layerVisibilitySnapshots = new Map<string, LayerVisibilityMap>()
 
   function mobileTabs(): boolean {
     if (isMobileShell()) return true
@@ -367,6 +375,30 @@ export function useCadApp() {
     boundLayerStore = store
   }
 
+  function syncLayerRestore(): void {
+    const open = new Set(state.tabs.map((tab) => tab.id))
+    for (const id of layerVisibilitySnapshots.keys()) {
+      if (!open.has(id)) layerVisibilitySnapshots.delete(id)
+    }
+    state.canRestoreLayers = state.activeTabId !== '' && layerVisibilitySnapshots.has(state.activeTabId)
+  }
+
+  function applyVisibility(next: Readonly<LayerVisibilityMap>): void {
+    if (!state.hasDrawing) return
+    const store = AcApDocManager.instance.curDocument.layerStore
+    const names = state.layers.map((layer) => layer.name)
+    for (const name of names) {
+      if (next[name] === true) store.setLayerOn(name, true)
+    }
+    // Turning the current layer off moves CLAYER and can switch another layer back on.
+    // Apply the offs after the ons, then once more so that fallback cannot stick.
+    for (let pass = 0; pass < 2; pass += 1) {
+      for (const name of names) {
+        if (next[name] === false) store.setLayerOn(name, false)
+      }
+    }
+  }
+
   function syncDocumentUi(): void {
     const docs = openDocuments()
     state.tabs = docs.map((doc) => ({ id: tabIdFor(doc), name: doc.fileName }))
@@ -385,6 +417,7 @@ export function useCadApp() {
     state.fileName = currentName
     state.activeTabId = currentId
     state.hasDrawing = currentId !== ''
+    syncLayerRestore()
     if (!state.hasDrawing) {
       state.viewReady = false
       state.layouts = []
@@ -856,10 +889,32 @@ export function useCadApp() {
       state.recent = await listRecent()
     },
     toggleLayer(name: string, isOn: boolean) {
+      if (!state.hasDrawing) return
       AcApDocManager.instance.curDocument.layerStore.setLayerOn(name, isOn)
     },
+    setLayerFrozen(name: string, frozen: boolean) {
+      if (!state.hasDrawing) return
+      AcApDocManager.instance.curDocument.layerStore.setLayerFrozen(name, frozen)
+    },
     showAllLayers() {
+      if (!state.hasDrawing) return
       AcApDocManager.instance.curDocument.layerStore.setAllLayersOn()
+    },
+    isolateLayer(name: string) {
+      if (!state.hasDrawing || state.activeTabId === '') return
+      if (!state.layers.some((layer) => layer.name === name)) return
+      layerVisibilitySnapshots.set(state.activeTabId, captureVisibility(state.layers))
+      state.canRestoreLayers = true
+      applyVisibility(isolateVisibility(state.layers, name))
+    },
+    restoreLayers() {
+      const id = state.activeTabId
+      if (!state.hasDrawing || id === '') return
+      const snapshot = layerVisibilitySnapshots.get(id)
+      if (!snapshot) return
+      applyVisibility(restoreVisibility(state.layers, snapshot))
+      layerVisibilitySnapshots.delete(id)
+      state.canRestoreLayers = false
     },
     activateLayout(btrId: string) {
       const current = view()
