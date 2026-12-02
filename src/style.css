@@ -181,6 +181,47 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   border-radius: 12px;
   box-shadow: var(--shadow);
 }
+.layer-pop.layer-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(22rem, calc(100vw - 1rem));
+  overflow: hidden;
+}
+.layer-search { display: block; margin: 0 0 0.45rem; }
+.layer-search input {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.28rem 0.45rem;
+}
+.layer-panel .layer-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  max-height: min(16rem, 46vh);
+}
+.layer-panel .layer-list label { flex: 1; }
+.layer-panel .layer-list .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.layer-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  flex: none;
+}
+.layer-actions button {
+  padding: 0.12rem 0.4rem;
+  font-size: 0.75rem;
+  border-radius: 6px;
+}
+.layer-actions button.is-frozen {
+  color: var(--danger);
+  border-color: var(--danger);
+}
 .recent-list { list-style: none; margin: 0; padding: 0; }
 .recent-list .recent-row { align-items: flex-start; }
 .recent-list button:not(.text) {

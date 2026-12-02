@@ -72,6 +72,12 @@ export default {
     showAll: '全部显示',
     frozen: '冻结',
     off: '关闭',
+    search: '搜索图层',
+    isolate: '隔离',
+    restore: '恢复',
+    noMatch: '没有名称匹配的图层。',
+    freeze: '冻结',
+    thaw: '解冻',
   },
   tabs: {
     close: '关闭标签',
