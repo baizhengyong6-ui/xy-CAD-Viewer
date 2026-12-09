@@ -1,6 +1,7 @@
-import { expect, test } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import { expect, test, type Page } from '@playwright/test'
 
-test('opens a DXF sample and measures a 100-unit distance', async ({ page }) => {
+async function openMeasureFixture(page: Page): Promise<void> {
   await page.goto('./')
   await page.getByTestId('open-samples').click()
   await page.getByTestId('sample-measure-fixture').click()
@@ -25,7 +26,10 @@ test('opens a DXF sample and measures a 100-unit distance', async ({ page }) => 
       })
     })
     .toBe(true)
+}
 
+async function measureHundred(page: Page): Promise<void> {
+  await openMeasureFixture(page)
   await page.getByTestId('tool-distance').click()
   const points = await page.evaluate(() => ({
     start: window.lantu.worldToClient(0, 0),
@@ -34,6 +38,33 @@ test('opens a DXF sample and measures a 100-unit distance', async ({ page }) => 
   if (!points.start || !points.end) throw new Error('measurement points are not on screen')
   await page.mouse.click(points.start.x, points.start.y)
   await page.mouse.click(points.end.x, points.end.y)
-
   await expect(page.getByTestId('measure-list')).toContainText(/100(\.0+)?/)
+}
+
+test('opens a DXF sample and measures a 100-unit distance', async ({ page }) => {
+  await measureHundred(page)
+})
+
+test('exports the measurement list as a CSV download', async ({ page }) => {
+  await page.goto('./')
+  await expect(page.getByTestId('export-csv')).toBeDisabled()
+
+  await measureHundred(page)
+  await expect(page.getByTestId('export-csv')).toBeEnabled()
+
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByTestId('export-csv').click()
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toBe('measure-fixture-measurements.csv')
+  const saved = await download.path()
+  if (!saved) throw new Error('download was not saved')
+  const bytes = await readFile(saved)
+  expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf])
+  const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes)
+  expect(text.startsWith('\uFEFF序号,类型,结果,图面值,单位,比例\r\n')).toBe(true)
+  expect(text).toContain('1,距离,100.00 mm,100.00 mm,mm,1:1\r\n')
+  const withoutBreaks = text.replace(/\r\n/g, '')
+  expect(withoutBreaks.includes('\n')).toBe(false)
+  expect(withoutBreaks.includes('\r')).toBe(false)
+  expect(text.endsWith('\r\n')).toBe(true)
 })

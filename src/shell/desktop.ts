@@ -48,7 +48,7 @@ export async function pickDrawingPath(): Promise<string | null> {
 }
 
 export async function saveExportFile(
-  kind: 'png' | 'pdf',
+  kind: 'png' | 'pdf' | 'csv',
   bytes: Uint8Array,
   suggestedName: string,
 ): Promise<boolean> {
