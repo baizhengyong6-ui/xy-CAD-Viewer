@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatChord, isTypingTarget, matchShortcut, SHORTCUT_HINTS, type ShortcutAction } from './input/shortcuts'
+import { filterLayers } from './session/layers'
 import { SAMPLE_FILES, useCadApp, type MeasureRow } from './session/useCadApp'
 import { formatOpenedAt } from './session/tabs'
 import { fetchAppInfo, isDesktopShell, type DesktopInfo } from './shell/desktop'
@@ -18,9 +19,43 @@ const showAbout = ref(false)
 const showShortcuts = ref(false)
 const about = ref<DesktopInfo | null>(null)
 const layerMenu = ref<HTMLElement | null>(null)
+const layerQuery = ref('')
+const layerPopStyle = ref<Record<string, string> | undefined>()
 const snapMenu = ref<HTMLElement | null>(null)
 const compact = ref(false)
 const cad = useCadApp()
+const visibleLayers = computed(() => filterLayers(cad.state.layers, layerQuery.value))
+
+function placeLayerPop(): void {
+  const button = layerMenu.value?.querySelector('button')
+  if (!compact.value || !(button instanceof HTMLElement)) {
+    layerPopStyle.value = undefined
+    return
+  }
+  const rect = button.getBoundingClientRect()
+  const top = Math.round(rect.bottom + 6)
+  layerPopStyle.value = {
+    position: 'fixed',
+    top: `${top}px`,
+    left: '0.5rem',
+    right: '0.5rem',
+    width: 'auto',
+    zIndex: '20',
+    maxHeight: `${Math.max(180, window.innerHeight - top - 8)}px`,
+  }
+}
+
+watch(
+  () => cad.state.showLayerMenu,
+  (open) => {
+    if (!open) {
+      layerQuery.value = ''
+      layerPopStyle.value = undefined
+      return
+    }
+    placeLayerPop()
+  },
+)
 const appVersion = APP_VERSION
 
 const macShortcuts = computed(() => {
@@ -195,6 +230,7 @@ onMounted(async () => {
   window.addEventListener('keydown', onKeyDown, true)
   window.addEventListener('keyup', onKeyUp, true)
   window.addEventListener('pointerdown', onPointerDown, true)
+  window.addEventListener('resize', onResize)
   scaleDraft.value = String(cad.state.scale)
   const query = window.matchMedia('(max-width: 900px)')
   const applyCompact = () => {
@@ -203,16 +239,22 @@ onMounted(async () => {
       cad.state.showRecentPanel = false
       cad.state.showInspect = false
     }
+    if (cad.state.showLayerMenu) placeLayerPop()
   }
   applyCompact()
   query.addEventListener('change', applyCompact)
   if (host.value) await cad.mount(host.value)
 })
 
+function onResize(): void {
+  if (cad.state.showLayerMenu) placeLayerPop()
+}
+
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeyDown, true)
   window.removeEventListener('keyup', onKeyUp, true)
   window.removeEventListener('pointerdown', onPointerDown, true)
+  window.removeEventListener('resize', onResize)
 })
 
 const hint = computed(() => t(`measure.hints.${cad.state.tool}`))
@@ -349,14 +391,44 @@ function openedLabel(openedAt: number): string {
           >
             {{ t('toolbar.layers') }}
           </button>
-          <div v-if="cad.state.showLayerMenu" class="layer-pop" data-testid="layer-pop" @click.stop>
+          <div
+            v-if="cad.state.showLayerMenu"
+            class="layer-pop layer-panel"
+            data-testid="layer-pop"
+            :style="layerPopStyle"
+            @click.stop
+          >
+            <label class="layer-search">
+              <span class="sr-only">{{ t('layers.search') }}</span>
+              <input
+                v-model="layerQuery"
+                type="search"
+                data-testid="layer-search"
+                autocomplete="off"
+                spellcheck="false"
+                :placeholder="t('layers.search')"
+                :aria-label="t('layers.search')"
+              />
+            </label>
             <div class="panel-head">
               <h2>{{ t('layers.title') }}</h2>
-              <button type="button" class="text" @click="cad.showAllLayers()">{{ t('layers.showAll') }}</button>
+              <button type="button" class="text" data-testid="layer-show-all" @click="cad.showAllLayers()">
+                {{ t('layers.showAll') }}
+              </button>
+              <button
+                type="button"
+                class="text"
+                data-testid="layer-restore"
+                :disabled="!cad.state.canRestoreLayers"
+                @click="cad.restoreLayers()"
+              >
+                {{ t('layers.restore') }}
+              </button>
             </div>
             <p v-if="cad.state.layers.length === 0" class="muted">{{ t('layers.empty') }}</p>
+            <p v-else-if="visibleLayers.length === 0" class="muted">{{ t('layers.noMatch') }}</p>
             <ul v-else class="layer-list">
-              <li v-for="layer in cad.state.layers" :key="layer.name">
+              <li v-for="layer in visibleLayers" :key="layer.name">
                 <label>
                   <input
                     type="checkbox"
@@ -365,9 +437,28 @@ function openedLabel(openedAt: number): string {
                     @change="cad.toggleLayer(layer.name, ($event.target as HTMLInputElement).checked)"
                   />
                   <i :style="{ background: layer.cssColor }" />
-                  <span>{{ layer.name }}</span>
+                  <span class="name">{{ layer.name }}</span>
                 </label>
-                <em v-if="layer.isFrozen">{{ t('layers.frozen') }}</em>
+                <span class="layer-actions">
+                  <button
+                    type="button"
+                    :class="{ 'is-frozen': layer.isFrozen }"
+                    :data-testid="`freeze-${layer.name}`"
+                    :aria-pressed="layer.isFrozen"
+                    :title="layer.isFrozen ? t('layers.thaw') : t('layers.freeze')"
+                    @click="cad.setLayerFrozen(layer.name, !layer.isFrozen)"
+                  >
+                    {{ layer.isFrozen ? t('layers.thaw') : t('layers.freeze') }}
+                  </button>
+                  <button
+                    type="button"
+                    :data-testid="`isolate-${layer.name}`"
+                    :title="t('layers.isolate')"
+                    @click="cad.isolateLayer(layer.name)"
+                  >
+                    {{ t('layers.isolate') }}
+                  </button>
+                </span>
               </li>
             </ul>
           </div>
