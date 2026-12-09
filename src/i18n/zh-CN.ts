@@ -127,8 +127,17 @@ export default {
     copy: '复制',
     copied: '已复制',
     remove: '删除',
+    exportCsv: '导出 CSV',
     drawing: '图面',
     scaled: '按比例',
+    csv: {
+      index: '序号',
+      kind: '类型',
+      result: '结果',
+      drawing: '图面值',
+      unit: '单位',
+      scale: '比例',
+    },
     hints: {
       select: '单击图元查看特性。滚轮缩放，按住中键或使用平移工具拖动。按 ? 查看快捷键。',
       pan: '平移（P）：按住左键拖动。再按 P 或点一次平移回到选择。',

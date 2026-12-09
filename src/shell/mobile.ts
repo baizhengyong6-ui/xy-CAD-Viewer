@@ -75,18 +75,29 @@ export async function bindAndroidOpens(onError: (error: unknown) => void): Promi
   }
 }
 
-export async function shareMobileFile(kind: 'png' | 'pdf', bytes: Uint8Array, suggestedName: string): Promise<void> {
+const EXPORT_MIME = {
+  png: 'image/png',
+  pdf: 'application/pdf',
+  csv: 'text/csv',
+} as const
+
+export async function shareMobileFile(
+  kind: keyof typeof EXPORT_MIME,
+  bytes: Uint8Array,
+  suggestedName: string,
+): Promise<void> {
+  const mime = EXPORT_MIME[kind]
   if (isAndroidShell()) {
     await XinyaoFiles.share({
       name: suggestedName,
-      mime: kind === 'png' ? 'image/png' : 'application/pdf',
+      mime,
       dataBase64: bytesToBase64(bytes),
     })
     return
   }
   const harmony = window.XinyaoHarmony
   if (!harmony) throw new Error('harmony share unavailable')
-  harmony.share(suggestedName, kind === 'png' ? 'image/png' : 'application/pdf', bytesToBase64(bytes))
+  harmony.share(suggestedName, mime, bytesToBase64(bytes))
 }
 
 export function requestHarmonyPick(): void {

@@ -6,6 +6,7 @@ use url::Url;
 
 const MAX_DRAWING_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_EXPORT_BYTES: usize = 80 * 1024 * 1024;
+const EXPORT_TYPE_ERROR: &str = "只能保存 PNG、PDF 或 CSV";
 
 pub fn drawing_paths_from_args(args: &[String], cwd: &str) -> Vec<PathBuf> {
     let cwd = PathBuf::from(cwd);
@@ -66,8 +67,8 @@ pub fn read_drawing_base64(path: &str) -> Result<String, String> {
 pub fn write_export_base64(path: &str, data_base64: &str) -> Result<(), String> {
     let path = PathBuf::from(path);
     let extension = extension_of(&path);
-    if extension != "png" && extension != "pdf" {
-        return Err("只能保存 PNG 或 PDF".to_string());
+    if !is_export_extension(&extension) {
+        return Err(EXPORT_TYPE_ERROR.to_string());
     }
     let parent = path
         .parent()
@@ -79,7 +80,7 @@ pub fn write_export_base64(path: &str, data_base64: &str) -> Result<(), String> 
     let name = path.file_name().ok_or_else(|| "缺少文件名".to_string())?;
     let destination = parent.join(name);
     if !is_export(&destination) {
-        return Err("只能保存 PNG 或 PDF".to_string());
+        return Err(EXPORT_TYPE_ERROR.to_string());
     }
     let bytes = STANDARD
         .decode(data_base64.trim())
@@ -101,8 +102,12 @@ fn is_drawing(path: &Path) -> bool {
     matches!(extension_of(path).as_str(), "dwg" | "dxf")
 }
 
+fn is_export_extension(extension: &str) -> bool {
+    matches!(extension, "png" | "pdf" | "csv")
+}
+
 fn is_export(path: &Path) -> bool {
-    matches!(extension_of(path).as_str(), "png" | "pdf")
+    is_export_extension(&extension_of(path))
 }
 
 #[cfg(test)]
@@ -132,5 +137,59 @@ mod tests {
     fn rejects_a_non_drawing_read() {
         let error = validate_drawing("/etc/passwd").unwrap_err();
         assert!(error.contains(".dwg"));
+    }
+
+    #[test]
+    fn writes_csv_inside_the_chosen_directory_and_rejects_other_types() {
+        struct TempDir(PathBuf);
+        impl Drop for TempDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let root = std::env::temp_dir().join(format!(
+            "xinyao-export-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        let _cleanup = TempDir(root.clone());
+        let dir = root.join("chosen");
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let csv_text = "\u{FEFF}序号,类型\r\n1,距离\r\n";
+        let encoded = STANDARD.encode(csv_text.as_bytes());
+        let csv_path = dir.join("plan-measurements.CSV");
+        write_export_base64(csv_path.to_str().expect("utf-8 path"), &encoded).unwrap();
+        let written = std::fs::read(&csv_path).unwrap();
+        assert!(written.starts_with(&[0xEF, 0xBB, 0xBF]));
+        assert!(std::str::from_utf8(&written).unwrap().contains("距离"));
+
+        write_export_base64(
+            dir.join("view.png").to_str().expect("utf-8 path"),
+            &STANDARD.encode(b"PNG"),
+        )
+        .unwrap();
+        assert!(dir.join("view.png").is_file());
+
+        let rejected = write_export_base64(
+            dir.join("notes.txt").to_str().expect("utf-8 path"),
+            &encoded,
+        )
+        .unwrap_err();
+        assert!(rejected.contains("CSV"));
+        assert!(!dir.join("notes.txt").exists());
+
+        let outside = format!("xinyao-outside-{}.csv", std::process::id());
+        let sneaky = dir.join("..").join(&outside);
+        write_export_base64(sneaky.to_str().expect("utf-8 path"), &STANDARD.encode(b"ok")).unwrap();
+        assert!(root.join(&outside).is_file());
+        assert!(!dir.join(&outside).is_file());
+
+        let missing = root.join("missing-dir").join("a.csv");
+        assert!(write_export_base64(missing.to_str().expect("utf-8 path"), &encoded).is_err());
     }
 }

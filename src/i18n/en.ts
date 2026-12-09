@@ -127,8 +127,17 @@ export default {
     copy: 'Copy',
     copied: 'Copied',
     remove: 'Delete',
+    exportCsv: 'Export CSV',
     drawing: 'Drawing',
     scaled: 'Scaled',
+    csv: {
+      index: 'No.',
+      kind: 'Type',
+      result: 'Result',
+      drawing: 'Drawing value',
+      unit: 'Unit',
+      scale: 'Scale',
+    },
     hints: {
       select: 'Click an entity for properties. Scroll to zoom. Middle-drag, or use Pan, to move. Press ? for keyboard shortcuts.',
       pan: 'Pan (P): drag with the left button. Press P or click Pan again to return to selection.',

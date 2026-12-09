@@ -712,6 +712,16 @@ function openedLabel(openedAt: number): string {
             <input v-model="scaleDraft" data-testid="scale-input" inputmode="decimal" @change="commitScale" />
           </div>
           <p class="muted scale-hint">{{ t('units.scaleHint') }}</p>
+          <div class="measure-export">
+            <button
+              type="button"
+              data-testid="export-csv"
+              :disabled="cad.state.measurements.length === 0"
+              @click="cad.exportMeasurementsCsv()"
+            >
+              {{ t('measure.exportCsv') }}
+            </button>
+          </div>
           <p v-if="cad.state.measurements.length === 0" class="muted">{{ t('measure.empty') }}</p>
           <ul v-else class="measures" data-testid="measure-list">
             <li v-for="row in cad.state.measurements" :key="row.id">

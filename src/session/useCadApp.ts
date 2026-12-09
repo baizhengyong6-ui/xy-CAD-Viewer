@@ -30,14 +30,16 @@ import { FontManager } from '@mlightcad/mtext-renderer'
 import { onBeforeUnmount, reactive } from 'vue'
 import { createDefaultDwgParser } from '../dwg/active'
 import { i18n } from '../i18n'
+import { buildMeasurementCsv, measurementCsvFilename, measurementUnitLabel } from '../measure/csv'
 import {
   formatAngle,
   formatArea,
   formatLength,
   formatMeasurementCopy,
   formatPoint,
+  resolveDisplayUnit,
 } from '../measure/format'
-import { arcLengthFromPoints, distance, interiorAngle, polygonArea, type Point2 } from '../measure/math'
+import { arcLengthFromPoints, distance, interiorAngle, polygonArea, unitSymbol, type Point2 } from '../measure/math'
 import { cadDataBaseUrl, publicUrl } from '../runtime/assets'
 import { forgetRecent, listRecent, loadRecent, rememberFile, type RecentFile } from '../storage/recent'
 import { captureView, dataUrlToBytes, downloadDataUrl, downloadPdf, renderPdfBytes, type ExportLabel } from '../viewer/exportImage'
@@ -120,6 +122,18 @@ export const SAMPLE_FILES = [
 
 function translate(key: string, params?: Record<string, unknown>): string {
   return i18n.global.t(key, params ?? {})
+}
+
+function downloadBytes(bytes: Uint8Array, filename: string, mime: string): void {
+  const blob = new Blob([bytes.slice()], { type: mime })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500)
 }
 
 function readSettings(): { unit: number; scale: number; precision: number } {
@@ -842,6 +856,38 @@ export function useCadApp() {
     }
   }
 
+  async function exportMeasurementsCsv(): Promise<void> {
+    if (state.measurements.length === 0) return
+    try {
+      const symbol = unitSymbol(resolveDisplayUnit(state.unit, drawingUnits()))
+      const csv = buildMeasurementCsv(
+        state.measurements.map((row) => ({
+          kind: translate(`measure.${row.type}`),
+          result: row.scaled,
+          drawing: row.drawing,
+          unit: measurementUnitLabel(row.type, symbol),
+        })),
+        {
+          index: translate('measure.csv.index'),
+          kind: translate('measure.csv.kind'),
+          result: translate('measure.csv.result'),
+          drawing: translate('measure.csv.drawing'),
+          unit: translate('measure.csv.unit'),
+          scale: translate('measure.csv.scale'),
+        },
+        state.scale,
+      )
+      const filename = measurementCsvFilename(state.fileName)
+      const bytes = new TextEncoder().encode(csv)
+      if (isMobileShell()) await shareMobileFile('csv', bytes, filename)
+      else if (isDesktopShell()) await saveExportFile('csv', bytes, filename)
+      else downloadBytes(bytes, filename, 'text/csv;charset=utf-8')
+    } catch (error) {
+      console.error(error)
+      state.error = translate('errors.export')
+    }
+  }
+
   onBeforeUnmount(() => {
     stopMeasure?.()
     unbindLayers()
@@ -988,6 +1034,7 @@ export function useCadApp() {
     },
     exportPng,
     exportPdf,
+    exportMeasurementsCsv,
     dismissError() {
       state.error = ''
       state.notice = ''

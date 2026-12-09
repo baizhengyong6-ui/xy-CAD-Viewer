@@ -32,6 +32,7 @@
 - 点选图元查看类型、图层、长度或半径。
 - 中文回退字体：打包 Noto Sans SC 的 GB2312 子集（SIL OFL），离线可用。
 - 导出当前视图 PNG（含测量标注）；PDF 把同一张图排进 A4。
+- 测量列表可导出 CSV，文件名为「图纸名-measurements.csv」。文件是带 BOM 的 UTF-8、CRLF 换行，Excel 能直接显示中文。列固定为序号、类型、结果、图面值、单位、比例。图面值一列始终保留：比例是 1 时它和结果相同；角度和坐标不乘比例，所以这两格始终相同。比例单元格写成和按钮一样的 1:N。没有测量时按钮不可用。浏览器下载，桌面用保存对话框，Android 和 HarmonyOS 用系统分享。
 
 ## 本地运行
 
@@ -54,7 +55,7 @@ npm run desktop:dev     # 开发：连到上面的 Vite
 npm run desktop:build   # 为本机平台打安装包
 ```
 
-命令行打开图纸，以及双击 / “打开方式”关联的 `.dwg`、`.dxf`，都会交给 `window.openCadFile`。程序是单实例：已经开着时再打开另一个文件，会交给当前窗口。桌面上的「打开」和 PNG/PDF 导出使用系统对话框。「关于」里写明 GPL-3.0 和 LibreDWG。
+命令行打开图纸，以及双击 / “打开方式”关联的 `.dwg`、`.dxf`，都会交给 `window.openCadFile`。程序是单实例：已经开着时再打开另一个文件，会交给当前窗口。桌面上的「打开」和 PNG、PDF、测量 CSV 导出使用系统对话框。「关于」里写明 GPL-3.0 和 LibreDWG。
 
 在 Linux 上交叉编译 Windows NSIS 安装包（实验性，不能打 MSI）：
 
@@ -80,7 +81,7 @@ npm run tauri build -- --runner cargo-xwin --target x86_64-pc-windows-msvc --bun
 
 壳是 Capacitor 8，工程在 `android/`。应用 id 是 `com.xinyao.cadviewer`，桌面名称是「鑫垚CAD看图」，`minSdk` 是 26（WebView 需要能跑 WebGL2 和 WASM）。页面、worker、LibreDWG wasm 和字体都打进 APK，不访问网络。系统「打开」和「分享」进来的 `content://` 会先复制到应用缓存，再交给 `window.openCadFile`。微信、QQ 和文件管理器经常把 DWG/DXF 标成 `application/octet-stream`，原生层按文件名后缀判断，不是图纸就丢掉。
 
-手机上双指缩放、单指平移。测量时长按约半秒：十字光标在指尖上方，旁边有放大镜。对象捕捉半径是 24 CSS 像素，桌面是 10。单张图纸超过 96 MB 会提示内存不够，不会硬撑到 WebView 崩溃。PNG 和 PDF 走系统分享面板，可以保存或发给其他应用。
+手机上双指缩放、单指平移。测量时长按约半秒：十字光标在指尖上方，旁边有放大镜。对象捕捉半径是 24 CSS 像素，桌面是 10。单张图纸超过 96 MB 会提示内存不够，不会硬撑到 WebView 崩溃。PNG、PDF 和测量 CSV 走系统分享面板，可以保存或发给其他应用。
 
 ```bash
 npm install
@@ -150,8 +151,8 @@ HAP 必须用华为开发者证书签名才能装到真机。测试可以在 Dev
 其他命令：
 
 ```bash
-npm test          # 单元测试：测量计算与单位格式、特性、对象捕捉、快捷键、标签、版本号
-npm run test:e2e  # Playwright：打开示例并测量 100 单位距离
+npm test          # 单元测试：测量计算、单位格式、测量 CSV、特性、对象捕捉、快捷键、标签、图层、版本号
+npm run test:e2e  # Playwright：打开示例、测量 100 单位距离，并导出测量 CSV
 npm run samples   # 用 ezdxf 重新生成 DXF；若 PATH 里有 dxf2dwg 则同时写 DWG
 ```
 
@@ -182,6 +183,7 @@ src/
   dwg/active.ts           当前启用哪一个解析器
   measure/math.ts         距离、面积、角度、弧长、单位换算（有单测）
   measure/format.ts       测量结果的单位、小数位、比例和复制文本（有单测）
+  measure/csv.ts          测量列表导出 CSV（有单测）
   viewer/                  特性、PNG/PDF
   shell/                  window.openCadFile；Tauri、Android、HarmonyOS 各自读文件
   i18n/                   zh-CN 与 en
