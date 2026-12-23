@@ -91,6 +91,22 @@ describe('measurement CSV', () => {
     expect(records(csv)[1]).toBe('1,角度,90.00°,90.00°,°,1:50')
   })
 
+  it('quotes a coordinate pair and leaves the unit cell blank', () => {
+    const csv = buildMeasurementCsv(
+      [
+        {
+          kind: '坐标',
+          result: '0.00, 0.00 mm',
+          drawing: '0.00, 0.00 mm',
+          unit: measurementUnitLabel('point', 'mm'),
+        },
+      ],
+      zh,
+      100,
+    )
+    expect(records(csv)[1]).toBe('1,坐标,"0.00, 0.00 mm","0.00, 0.00 mm",,1:100')
+  })
+
   it('names the file from the drawing stem', () => {
     expect(measurementCsvFilename('measure-fixture.dxf')).toBe('measure-fixture-measurements.csv')
     expect(measurementCsvFilename('samples/dxf/plan.DWG')).toBe('plan-measurements.csv')

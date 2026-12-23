@@ -11,6 +11,7 @@ describe('keyboard shortcuts', () => {
     expect(press({ key: 'A' })).toBe('area')
     expect(press({ key: 'n' })).toBe('angle')
     expect(press({ key: 'l' })).toBe('arc')
+    expect(press({ key: 'i' })).toBe('point')
     expect(press({ key: 'p' })).toBe('pan')
     expect(press({ key: 'f' })).toBe('zoom-extents')
     expect(press({ key: 's' })).toBe('samples')
@@ -82,6 +83,7 @@ describe('keyboard shortcuts', () => {
       'area',
       'angle',
       'arc',
+      'point',
       'clear',
       'png',
       'pdf',

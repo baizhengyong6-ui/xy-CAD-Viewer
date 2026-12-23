@@ -13,6 +13,7 @@ export type ShortcutAction =
   | 'area'
   | 'angle'
   | 'arc'
+  | 'point'
   | 'clear'
   | 'png'
   | 'pdf'
@@ -53,6 +54,7 @@ export const SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'area', labelKey: 'toolbar.area', keys: ['A'] },
   { action: 'angle', labelKey: 'toolbar.angle', keys: ['N'] },
   { action: 'arc', labelKey: 'toolbar.arc', keys: ['L'] },
+  { action: 'point', labelKey: 'toolbar.point', keys: ['I'] },
   { action: 'clear', labelKey: 'toolbar.clear', keys: ['Shift', 'C'] },
   { action: 'png', labelKey: 'shortcuts.png', keys: ['Mod', 'E'] },
   { action: 'pdf', labelKey: 'shortcuts.pdf', keys: ['Mod', 'Shift', 'E'] },
@@ -167,6 +169,8 @@ export function matchShortcut(event: ShortcutEvent): ShortcutAction | null {
     action = 'angle'
   } else if (letter(event, 'KeyL', 'l')) {
     action = 'arc'
+  } else if (letter(event, 'KeyI', 'i')) {
+    action = 'point'
   } else if (letter(event, 'KeyS', 's')) {
     action = 'samples'
   } else if (letter(event, 'KeyR', 'r')) {

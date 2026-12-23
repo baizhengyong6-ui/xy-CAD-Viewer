@@ -7,6 +7,8 @@ test('keyboard shortcuts open the cheat sheet, a sample, and distance', async ({
   await expect(dialog).toBeVisible()
   await expect(dialog).toContainText('D')
   await expect(dialog).toContainText('距离')
+  await expect(dialog).toContainText('I')
+  await expect(dialog).toContainText('坐标')
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
 
@@ -31,6 +33,12 @@ test('keyboard shortcuts open the cheat sheet, a sample, and distance', async ({
   await expect(page.getByText('指定第一个点').first()).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('tool-distance')).not.toHaveClass(/on/)
+
+  await page.keyboard.press('i')
+  await expect(page.getByTestId('tool-point')).toHaveClass(/on/)
+  await expect(page.getByText('指定点').first()).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('tool-point')).not.toHaveClass(/on/)
 
   await page.keyboard.press('p')
   await expect(page.getByTestId('tool-pan')).toHaveClass(/on/)
