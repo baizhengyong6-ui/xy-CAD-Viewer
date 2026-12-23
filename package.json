@@ -32,6 +32,8 @@
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/plugin-dialog": "^2.8.4",
     "@velipso/polybool": "^1.1.1",
+    "cfb": "^1.2.2",
+    "fflate": "^0.8.2",
     "jspdf": "^4.2.1",
     "lodash-es": "4.17.21",
     "three": "0.172.0",

@@ -3,6 +3,7 @@ import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatChord, isTypingTarget, matchShortcut, SHORTCUT_HINTS, type ShortcutAction } from './input/shortcuts'
 import { filterLayers } from './session/layers'
+import { acceptAttribute } from './formats/extensions'
 import { SAMPLE_FILES, useCadApp, type MeasureRow } from './session/useCadApp'
 import { formatOpenedAt } from './session/tabs'
 import { fetchAppInfo, isDesktopShell, type DesktopInfo } from './shell/desktop'
@@ -25,6 +26,48 @@ const snapMenu = ref<HTMLElement | null>(null)
 const compact = ref(false)
 const cad = useCadApp()
 const visibleLayers = computed(() => filterLayers(cad.state.layers, layerQuery.value))
+const fileAccept = acceptAttribute()
+const previewScale = ref(1)
+const previewOffset = ref({ x: 0, y: 0 })
+const previewDrag = ref<{ x: number; y: number; ox: number; oy: number } | null>(null)
+
+watch(
+  () => cad.state.activeTabId,
+  () => {
+    previewScale.value = 1
+    previewOffset.value = { x: 0, y: 0 }
+    previewDrag.value = null
+  },
+)
+
+function onPreviewWheel(event: WheelEvent): void {
+  event.preventDefault()
+  const next = previewScale.value * (event.deltaY < 0 ? 1.12 : 1 / 1.12)
+  previewScale.value = Math.min(8, Math.max(0.2, next))
+}
+
+function onPreviewPointerDown(event: PointerEvent): void {
+  previewDrag.value = {
+    x: event.clientX,
+    y: event.clientY,
+    ox: previewOffset.value.x,
+    oy: previewOffset.value.y,
+  }
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+}
+
+function onPreviewPointerMove(event: PointerEvent): void {
+  const drag = previewDrag.value
+  if (!drag) return
+  previewOffset.value = {
+    x: drag.ox + event.clientX - drag.x,
+    y: drag.oy + event.clientY - drag.y,
+  }
+}
+
+function onPreviewPointerUp(): void {
+  previewDrag.value = null
+}
 
 function placeLayerPop(): void {
   const button = layerMenu.value?.querySelector('button')
@@ -271,7 +314,9 @@ function onDrop(event: DragEvent): void {
 }
 
 function propLabel(row: PropertyRow): string {
-  return t(`properties.${row.key}`)
+  const key = `properties.${row.key}`
+  const label = t(key)
+  return label === key ? row.key : label
 }
 
 function propValue(row: PropertyRow): string {
@@ -386,7 +431,7 @@ function openedLabel(openedAt: number): string {
             type="button"
             data-testid="layer-menu"
             :aria-expanded="cad.state.showLayerMenu"
-            :disabled="!cad.state.hasDrawing"
+            :disabled="!cad.state.hasDrawing || Boolean(cad.state.preview)"
             @click.stop="cad.state.showLayerMenu = !cad.state.showLayerMenu"
           >
             {{ t('toolbar.layers') }}
@@ -640,8 +685,31 @@ function openedLabel(openedAt: number): string {
         data-testid="stage"
         :data-view-ready="cad.state.viewReady ? 'true' : 'false'"
       >
-        <div ref="host" class="host" data-testid="viewer-host" />
-        <div v-if="!cad.state.hasDrawing && !cad.state.opening" class="empty">
+        <div ref="host" class="host" data-testid="viewer-host" :class="{ hidden: Boolean(cad.state.preview) }" />
+        <div
+          v-if="cad.state.preview"
+          class="preview-stage"
+          data-testid="native-preview"
+          @wheel="onPreviewWheel"
+          @pointerdown="onPreviewPointerDown"
+          @pointermove="onPreviewPointerMove"
+          @pointerup="onPreviewPointerUp"
+          @pointercancel="onPreviewPointerUp"
+        >
+          <p class="preview-banner" data-testid="preview-banner">{{ cad.state.preview.banner }}</p>
+          <div class="preview-canvas">
+            <img
+              v-if="cad.state.preview.url"
+              data-testid="preview-image"
+              :src="cad.state.preview.url"
+              :alt="t('preview.imageAlt')"
+              :style="{ transform: `translate(${previewOffset.x}px, ${previewOffset.y}px) scale(${previewScale})` }"
+              draggable="false"
+            />
+            <p v-else class="muted" data-testid="preview-missing">{{ t('preview.missing') }}</p>
+          </div>
+        </div>
+        <div v-if="!cad.state.hasDrawing && !cad.state.preview && !cad.state.opening" class="empty">
           <h1>{{ t('empty.title') }}</h1>
           <p>{{ t('empty.body') }}</p>
           <div class="empty-actions">
@@ -669,7 +737,9 @@ function openedLabel(openedAt: number): string {
       <aside class="panel inspect" :class="{ open: cad.state.showInspect }">
         <section>
           <h2>{{ t('properties.title') }}</h2>
-          <p v-if="cad.state.properties.length === 0" class="muted">{{ t('properties.empty') }}</p>
+          <p v-if="cad.state.properties.length === 0" class="muted">
+            {{ cad.state.preview ? t('preview.missing') : t('properties.empty') }}
+          </p>
           <p v-else-if="cad.state.selectionCount > 1" class="muted">
             {{ t('properties.multiple', { count: cad.state.selectionCount }) }}
           </p>
@@ -722,7 +792,9 @@ function openedLabel(openedAt: number): string {
               {{ t('measure.exportCsv') }}
             </button>
           </div>
-          <p v-if="cad.state.measurements.length === 0" class="muted">{{ t('measure.empty') }}</p>
+          <p v-if="cad.state.measurements.length === 0" class="muted">
+            {{ cad.state.preview ? t('preview.cannotMeasure') : t('measure.empty') }}
+          </p>
           <ul v-else class="measures" data-testid="measure-list">
             <li v-for="row in cad.state.measurements" :key="row.id">
               <div>
@@ -762,7 +834,7 @@ function openedLabel(openedAt: number): string {
       class="sr-only"
       data-testid="file-input"
       type="file"
-      accept=".dwg,.dxf,application/acad"
+      :accept="fileAccept"
       @change="chooseFiles(($event.target as HTMLInputElement).files)"
     />
 

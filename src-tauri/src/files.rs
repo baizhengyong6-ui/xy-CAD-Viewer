@@ -41,7 +41,7 @@ pub fn drawing_paths_from_args(args: &[String], cwd: &str) -> Vec<PathBuf> {
 pub fn validate_drawing(path: &str) -> Result<PathBuf, String> {
     let path = PathBuf::from(path);
     if !is_drawing(&path) {
-        return Err("只接受 .dwg 或 .dxf 文件".to_string());
+        return Err("只接受 DWG、DXF、SolidWorks 或 Revit 文件".to_string());
     }
     let canonical = path
         .canonicalize()
@@ -99,7 +99,10 @@ fn extension_of(path: &Path) -> String {
 }
 
 fn is_drawing(path: &Path) -> bool {
-    matches!(extension_of(path).as_str(), "dwg" | "dxf")
+    matches!(
+        extension_of(path).as_str(),
+        "dwg" | "dxf" | "sldprt" | "sldasm" | "slddrw" | "rvt" | "rfa" | "rte"
+    )
 }
 
 fn is_export_extension(extension: &str) -> bool {
@@ -122,6 +125,8 @@ mod tests {
             "plan.dwg".to_string(),
             "notes.txt".to_string(),
             "file:///tmp/room.dxf".to_string(),
+            "bracket.sldprt".to_string(),
+            "tower.rvt".to_string(),
         ];
         let paths = drawing_paths_from_args(&args, "/drawings");
         assert_eq!(
@@ -129,6 +134,8 @@ mod tests {
             vec![
                 PathBuf::from("/drawings/plan.dwg"),
                 PathBuf::from("/tmp/room.dxf"),
+                PathBuf::from("/drawings/bracket.sldprt"),
+                PathBuf::from("/drawings/tower.rvt"),
             ]
         );
     }
@@ -136,7 +143,7 @@ mod tests {
     #[test]
     fn rejects_a_non_drawing_read() {
         let error = validate_drawing("/etc/passwd").unwrap_err();
-        assert!(error.contains(".dwg"));
+        assert!(error.contains("DWG"));
     }
 
     #[test]

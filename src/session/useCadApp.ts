@@ -29,6 +29,8 @@ import {
 import { FontManager } from '@mlightcad/mtext-renderer'
 import { onBeforeUnmount, reactive } from 'vue'
 import { createDefaultDwgParser } from '../dwg/active'
+import { fileKind } from '../formats/extensions'
+import { inspectNativeFile, NativePreviewError } from '../formats/preview'
 import { i18n } from '../i18n'
 import { buildMeasurementCsv, measurementCsvFilename, measurementUnitLabel } from '../measure/csv'
 import {
@@ -118,7 +120,27 @@ export const SAMPLE_FILES = [
   { id: 'plan-dwg', file: 'dwg/plan-zh.dwg', label: 'samples.planDwg' },
   { id: 'libredwg-line', file: 'dwg/libredwg-line-r2004.dwg', label: 'samples.libredwgLine' },
   { id: 'libredwg-text', file: 'dwg/libredwg-text-r2004.dwg', label: 'samples.libredwgText' },
+  { id: 'nist-sldprt', file: 'native/nist_ftc_06.sldprt', label: 'samples.solidworks' },
+  { id: 'empty-rfa', file: 'native/empty.rfa', label: 'samples.revit' },
 ] as const
+
+export interface PreviewView {
+  url: string | null
+  mime: string
+  missing: boolean
+  banner: string
+  metadata: PropertyRow[]
+}
+
+interface PreviewSession {
+  id: string
+  name: string
+  url: string | null
+  mime: string
+  missing: boolean
+  banner: string
+  metadata: PropertyRow[]
+}
 
 function translate(key: string, params?: Record<string, unknown>): string {
   return i18n.global.t(key, params ?? {})
@@ -183,6 +205,7 @@ export function useCadApp() {
     opening: false,
     progress: 0,
     hasDrawing: false,
+    preview: null as PreviewView | null,
     viewReady: false,
     fileName: '',
     tabs: [] as TabModel[],
@@ -221,6 +244,8 @@ export function useCadApp() {
   const tabIds = new WeakMap<object, string>()
   let tabSequence = 1
   const layerVisibilitySnapshots = new Map<string, LayerVisibilityMap>()
+  const previewSessions = new Map<string, PreviewSession>()
+  const previewOrder: string[] = []
 
   function mobileTabs(): boolean {
     if (isMobileShell()) return true
@@ -300,7 +325,7 @@ export function useCadApp() {
 
   function refreshMeasurements(): void {
     const current = view()
-    if (!current || !state.hasDrawing) {
+    if (state.preview || !current || !state.hasDrawing) {
       state.measurements = []
       return
     }
@@ -413,9 +438,54 @@ export function useCadApp() {
     }
   }
 
-  function syncDocumentUi(): void {
+  function previewTabs(): TabModel[] {
+    return previewOrder
+      .map((id) => previewSessions.get(id))
+      .filter((session): session is PreviewSession => Boolean(session))
+      .map((session) => ({ id: session.id, name: session.name }))
+  }
+
+  function openTabCount(): number {
+    return openDocuments().length + previewSessions.size
+  }
+
+  function showPreview(session: PreviewSession): void {
+    state.preview = {
+      url: session.url,
+      mime: session.mime,
+      missing: session.missing,
+      banner: session.banner,
+      metadata: session.metadata,
+    }
+    state.fileName = session.name
+    state.activeTabId = session.id
+    state.hasDrawing = false
+    state.viewReady = true
+    state.layouts = []
+    state.activeLayoutId = ''
+    state.properties = session.metadata
+    state.selectionCount = 0
+    state.measurements = []
+    state.layers = []
+    unbindLayers()
+    rebuildTabs()
+  }
+
+  function rebuildTabs(): void {
     const docs = openDocuments()
-    state.tabs = docs.map((doc) => ({ id: tabIdFor(doc), name: doc.fileName }))
+    state.tabs = [...docs.map((doc) => ({ id: tabIdFor(doc), name: doc.fileName })), ...previewTabs()]
+  }
+
+  function syncDocumentUi(): void {
+    rebuildTabs()
+    if (state.preview && previewSessions.has(state.activeTabId)) {
+      const session = previewSessions.get(state.activeTabId)
+      if (session) {
+        showPreview(session)
+        return
+      }
+    }
+    state.preview = null
     let currentName = ''
     let currentId = ''
     try {
@@ -466,6 +536,11 @@ export function useCadApp() {
   }
 
   function refreshProperties(): void {
+    if (state.preview) {
+      state.properties = state.preview.metadata
+      state.selectionCount = 0
+      return
+    }
     const current = view()
     if (!current || !state.hasDrawing) {
       state.properties = []
@@ -501,8 +576,8 @@ export function useCadApp() {
   }
 
   async function openBuffer(name: string, data: ArrayBuffer, remember: boolean): Promise<boolean> {
-    const lower = name.toLowerCase()
-    if (!lower.endsWith('.dwg') && !lower.endsWith('.dxf')) {
+    const kind = fileKind(name)
+    if (kind === 'unknown') {
       state.error = translate('errors.type')
       return false
     }
@@ -517,10 +592,13 @@ export function useCadApp() {
       await activateTab(existing.id)
       return true
     }
-    if (!canOpenAnotherTab(openDocuments().length, mobileTabs(), false)) {
+    if (!canOpenAnotherTab(openTabCount(), mobileTabs(), false)) {
       state.error = translate('tabs.tooMany', { count: tabLimit(mobileTabs()) })
       state.showSamples = false
       return false
+    }
+    if (kind === 'solidworks' || kind === 'revit') {
+      return openPreview(name, data, remember)
     }
     state.opening = true
     state.progress = 0
@@ -540,6 +618,7 @@ export function useCadApp() {
         state.error = translate('errors.open')
         return false
       }
+      state.preview = null
       syncDocumentUi()
       const opened = view()
       if (opened) clearLayoutMeasurements(opened)
@@ -571,6 +650,73 @@ export function useCadApp() {
     }
   }
 
+  async function openPreview(name: string, data: ArrayBuffer, remember: boolean): Promise<boolean> {
+    state.opening = true
+    state.progress = 0
+    state.error = ''
+    state.showSamples = false
+    state.showLayerMenu = false
+    try {
+      const inspected = inspectNativeFile(name, data)
+      const metadata: PropertyRow[] = inspected.metadata.map((row) => ({
+        key: row.key,
+        value: previewMetaValue(row.key, row.value),
+      }))
+      metadata.unshift({
+        key: 'kind',
+        value: translate(inspected.kind === 'solidworks' ? 'preview.solidworks' : 'preview.revit'),
+      })
+      let url: string | null = null
+      let mime = ''
+      if (inspected.preview) {
+        mime = inspected.preview.mime
+        const blob = new Blob([inspected.preview.bytes.slice()], { type: mime })
+        url = URL.createObjectURL(blob)
+      }
+      const session: PreviewSession = {
+        id: `preview-${tabSequence}`,
+        name,
+        url,
+        mime,
+        missing: !inspected.preview,
+        banner: translate(inspected.preview ? 'preview.banner' : 'preview.missingBanner'),
+        metadata,
+      }
+      tabSequence += 1
+      previewSessions.set(session.id, session)
+      previewOrder.push(session.id)
+      showPreview(session)
+      if (!inspected.preview) state.notice = translate('preview.missing')
+      if (remember) {
+        try {
+          await rememberFile(name, data)
+          state.recent = await listRecent()
+        } catch {
+          state.recent = await listRecent()
+        }
+      }
+      return true
+    } catch (error) {
+      console.error(error)
+      if (error instanceof NativePreviewError && error.code === 'corrupt') {
+        state.error = translate('errors.nativeCorrupt')
+      } else if (error instanceof NativePreviewError) {
+        state.error = translate('errors.nativeUnrecognized')
+      } else {
+        state.error = isMemoryFailure(error) ? translate('errors.memoryFail') : translate('errors.nativeOpen')
+      }
+      return false
+    } finally {
+      state.opening = false
+    }
+  }
+
+  function previewMetaValue(key: string, value: string): string {
+    if (key === 'container' && value === 'ole') return translate('preview.ole')
+    if (key === 'container' && value === 'solidworks-modern') return translate('preview.modern')
+    return value
+  }
+
   async function openFile(file: File): Promise<void> {
     await openBuffer(file.name, await file.arrayBuffer(), true)
   }
@@ -587,9 +733,16 @@ export function useCadApp() {
   }
 
   async function activateTab(id: string): Promise<void> {
+    const preview = previewSessions.get(id)
+    if (preview) {
+      state.showLayerMenu = false
+      showPreview(preview)
+      return
+    }
     const doc = documentForTab(id)
     if (!doc) return
     state.showLayerMenu = false
+    state.preview = null
     const ok = await AcApDocManager.instance.activateDocument(doc)
     if (!ok) return
     syncDocumentUi()
@@ -598,12 +751,40 @@ export function useCadApp() {
   }
 
   async function closeTab(id: string): Promise<void> {
+    const preview = previewSessions.get(id)
+    if (preview) {
+      state.showLayerMenu = false
+      if (preview.url) URL.revokeObjectURL(preview.url)
+      previewSessions.delete(id)
+      const index = previewOrder.indexOf(id)
+      if (index >= 0) previewOrder.splice(index, 1)
+      if (state.activeTabId === id) {
+        state.preview = null
+        const nextPreview = previewOrder[Math.min(Math.max(index, 0), previewOrder.length - 1)]
+        const cad = openDocuments()[0]
+        if (nextPreview && previewSessions.get(nextPreview)) showPreview(previewSessions.get(nextPreview)!)
+        else if (cad) await activateTab(tabIdFor(cad))
+        else {
+          state.fileName = ''
+          state.activeTabId = ''
+          state.viewReady = false
+          rebuildTabs()
+        }
+      } else {
+        rebuildTabs()
+      }
+      return
+    }
     const doc = documentForTab(id)
     if (!doc) return
     state.showLayerMenu = false
     await AcApDocManager.instance.closeDocument(doc)
     syncDocumentUi()
     if (state.hasDrawing) state.viewReady = true
+    else if (previewOrder.length > 0) {
+      const last = previewSessions.get(previewOrder[previewOrder.length - 1])
+      if (last) showPreview(last)
+    }
   }
 
   async function openRecent(entry: RecentFile): Promise<void> {
@@ -644,6 +825,10 @@ export function useCadApp() {
   }
 
   async function runTool(tool: ToolId): Promise<void> {
+    if (state.preview) {
+      state.error = translate('preview.cannotMeasure')
+      return
+    }
     if (!state.hasDrawing) {
       state.error = translate('errors.empty')
       return
@@ -818,6 +1003,10 @@ export function useCadApp() {
 
   async function exportPng(): Promise<void> {
     const current = view()
+    if (state.preview) {
+      state.error = translate('preview.cannotExport')
+      return
+    }
     if (!current || !state.hasDrawing) {
       state.error = translate('errors.empty')
       return
@@ -838,6 +1027,10 @@ export function useCadApp() {
 
   async function exportPdf(): Promise<void> {
     const current = view()
+    if (state.preview) {
+      state.error = translate('preview.cannotExport')
+      return
+    }
     if (!current || !state.hasDrawing) {
       state.error = translate('errors.empty')
       return
@@ -891,6 +1084,9 @@ export function useCadApp() {
   onBeforeUnmount(() => {
     stopMeasure?.()
     unbindLayers()
+    for (const session of previewSessions.values()) {
+      if (session.url) URL.revokeObjectURL(session.url)
+    }
   })
 
   return {

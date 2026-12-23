@@ -45,6 +45,36 @@
                 "scheme": "file",
                 "utd": "com.xinyao.cadviewer.dxf",
                 "maxFileSupported": 1
+              },
+              {
+                "scheme": "file",
+                "utd": "com.xinyao.cadviewer.sldprt",
+                "maxFileSupported": 1
+              },
+              {
+                "scheme": "file",
+                "utd": "com.xinyao.cadviewer.sldasm",
+                "maxFileSupported": 1
+              },
+              {
+                "scheme": "file",
+                "utd": "com.xinyao.cadviewer.slddrw",
+                "maxFileSupported": 1
+              },
+              {
+                "scheme": "file",
+                "utd": "com.xinyao.cadviewer.rvt",
+                "maxFileSupported": 1
+              },
+              {
+                "scheme": "file",
+                "utd": "com.xinyao.cadviewer.rfa",
+                "maxFileSupported": 1
+              },
+              {
+                "scheme": "file",
+                "utd": "com.xinyao.cadviewer.rte",
+                "maxFileSupported": 1
               }
             ]
           }

@@ -71,7 +71,7 @@ public class XinyaoFilesPlugin extends Plugin {
         } catch (MemoryException exception) {
             publish(new Pending("", "", "out of memory"));
         } catch (IllegalArgumentException exception) {
-            // Another app offered a file that is not .dwg/.dxf. Stay quiet.
+            // Another app offered a file that is not a supported drawing. Stay quiet.
         } catch (Exception exception) {
             publish(new Pending("", "", "open"));
         }
@@ -255,7 +255,14 @@ public class XinyaoFilesPlugin extends Plugin {
     private static boolean isDrawingName(String name) {
         if (name == null) return false;
         String lower = name.toLowerCase(Locale.US);
-        return lower.endsWith(".dwg") || lower.endsWith(".dxf");
+        return lower.endsWith(".dwg")
+            || lower.endsWith(".dxf")
+            || lower.endsWith(".sldprt")
+            || lower.endsWith(".sldasm")
+            || lower.endsWith(".slddrw")
+            || lower.endsWith(".rvt")
+            || lower.endsWith(".rfa")
+            || lower.endsWith(".rte");
     }
 
     private static String extensionFromMime(Context context, Uri uri) {
@@ -264,6 +271,12 @@ public class XinyaoFilesPlugin extends Plugin {
         String lower = mime.toLowerCase(Locale.US);
         if (lower.contains("dxf")) return ".dxf";
         if (lower.contains("dwg") || lower.contains("acad")) return ".dwg";
+        if (lower.contains("sldprt")) return ".sldprt";
+        if (lower.contains("sldasm")) return ".sldasm";
+        if (lower.contains("slddrw")) return ".slddrw";
+        if (lower.contains("rvt")) return ".rvt";
+        if (lower.contains("rfa")) return ".rfa";
+        if (lower.contains("rte")) return ".rte";
         return null;
     }
 

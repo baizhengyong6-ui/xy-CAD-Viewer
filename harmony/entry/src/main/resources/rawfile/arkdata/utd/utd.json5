@@ -15,6 +15,54 @@
       "mimeTypes": ["image/vnd.dxf", "application/dxf", "application/x-dxf", "application/octet-stream"],
       "description": "AutoCAD DXF exchange",
       "referenceURL": ""
+    },
+    {
+      "typeId": "com.xinyao.cadviewer.sldprt",
+      "belongingToTypes": ["general.object"],
+      "filenameExtensions": [".sldprt"],
+      "mimeTypes": ["application/octet-stream"],
+      "description": "SolidWorks part preview",
+      "referenceURL": ""
+    },
+    {
+      "typeId": "com.xinyao.cadviewer.sldasm",
+      "belongingToTypes": ["general.object"],
+      "filenameExtensions": [".sldasm"],
+      "mimeTypes": ["application/octet-stream"],
+      "description": "SolidWorks assembly preview",
+      "referenceURL": ""
+    },
+    {
+      "typeId": "com.xinyao.cadviewer.slddrw",
+      "belongingToTypes": ["general.object"],
+      "filenameExtensions": [".slddrw"],
+      "mimeTypes": ["application/octet-stream"],
+      "description": "SolidWorks drawing preview",
+      "referenceURL": ""
+    },
+    {
+      "typeId": "com.xinyao.cadviewer.rvt",
+      "belongingToTypes": ["general.object"],
+      "filenameExtensions": [".rvt"],
+      "mimeTypes": ["application/octet-stream"],
+      "description": "Revit project preview",
+      "referenceURL": ""
+    },
+    {
+      "typeId": "com.xinyao.cadviewer.rfa",
+      "belongingToTypes": ["general.object"],
+      "filenameExtensions": [".rfa"],
+      "mimeTypes": ["application/octet-stream"],
+      "description": "Revit family preview",
+      "referenceURL": ""
+    },
+    {
+      "typeId": "com.xinyao.cadviewer.rte",
+      "belongingToTypes": ["general.object"],
+      "filenameExtensions": [".rte"],
+      "mimeTypes": ["application/octet-stream"],
+      "description": "Revit template preview",
+      "referenceURL": ""
     }
   ]
 }

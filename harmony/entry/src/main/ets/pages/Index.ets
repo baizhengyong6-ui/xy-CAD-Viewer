@@ -133,7 +133,11 @@ struct Index {
     const context = getContext(this) as common.UIAbilityContext
     const documentPicker = new picker.DocumentViewPicker(context)
     const options = new picker.DocumentSelectOptions()
-    options.fileSuffixFilters = ['.dwg', '.dxf', '.DWG', '.DXF']
+    options.fileSuffixFilters = [
+      '.dwg', '.dxf', '.DWG', '.DXF',
+      '.sldprt', '.sldasm', '.slddrw', '.SLDPRT', '.SLDASM', '.SLDDRW',
+      '.rvt', '.rfa', '.rte', '.RVT', '.RFA', '.RTE'
+    ]
     options.maxSelectNumber = 1
     documentPicker.select(options).then((uris: Array<string>) => {
       if (uris.length === 0) return
