@@ -80,7 +80,7 @@ import {
   type TabModel,
 } from './tabs'
 
-export type ToolId = 'select' | 'pan' | 'distance' | 'area' | 'angle' | 'arc'
+export type ToolId = 'select' | 'pan' | 'distance' | 'area' | 'angle' | 'arc' | 'point'
 
 export interface LayerRow {
   name: string
@@ -108,6 +108,7 @@ const COMMANDS: Record<Exclude<ToolId, 'pan' | 'select'>, string> = {
   area: 'measurearea',
   angle: 'measureangle',
   arc: 'measurearc',
+  point: 'measurepoint',
 }
 
 const SETTINGS_KEY = 'lantu-settings'
@@ -369,7 +370,7 @@ export function useCadApp() {
       drawing = formatLength(raw, displayOptions(false))
       scaled = formatShownLength(raw)
     } else {
-      drawing = formatPoint(geometry.position.x, geometry.position.y, state.precision)
+      drawing = formatPoint(geometry.position.x, geometry.position.y, displayOptions(false))
       scaled = drawing
     }
     const copyText = formatMeasurementCopy(

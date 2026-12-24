@@ -45,9 +45,12 @@ describe('measurement display', () => {
     expect(formatAngle(Number.NaN, 2)).toBe('—°')
   })
 
-  it('formats a picked point with the selected precision', () => {
-    expect(formatPoint(1.5, 2, 2)).toBe('1.50, 2.00')
-    expect(formatPoint(Number.POSITIVE_INFINITY, 0, 2)).toBe('—, 0.00')
+  it('formats a picked point with the selected precision and display unit', () => {
+    expect(formatPoint(1.5, 2, { drawingUnit: 4, displayUnit: -1, precision: 2 })).toBe('1.50, 2.00 mm')
+    expect(formatPoint(1000, 0, { drawingUnit: 4, displayUnit: 6, precision: 3 })).toBe('1.000, 0.000 m')
+    expect(formatPoint(10, 20, { drawingUnit: 4, displayUnit: 4, precision: 2, scale: 100 })).toBe('10.00, 20.00 mm')
+    expect(formatPoint(12.5, 0, { drawingUnit: 0, displayUnit: -1, precision: 2 })).toBe('12.50, 0.00')
+    expect(formatPoint(Number.POSITIVE_INFINITY, 0, { drawingUnit: 4, displayUnit: -1, precision: 2 })).toBe('—, 0.00 mm')
   })
 
   it('copies one value at 1:1, and both values when a length is scaled', () => {

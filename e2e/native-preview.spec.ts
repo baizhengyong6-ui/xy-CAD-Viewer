@@ -12,6 +12,9 @@ test('opens a SolidWorks preview and keeps DWG/DXF measurement working', async (
 
   await page.getByTestId('tool-distance').click()
   await expect(page.getByRole('status')).toContainText('内嵌预览不能测量')
+  await page.getByRole('status').getByRole('button').click()
+  await page.getByTestId('tool-point').click()
+  await expect(page.getByRole('status')).toContainText('内嵌预览不能测量')
 
   await page.getByTestId('open-samples').click()
   await page.getByTestId('sample-measure-fixture').click()

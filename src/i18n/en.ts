@@ -20,6 +20,7 @@ export default {
     area: 'Area',
     angle: 'Angle',
     arc: 'Arc',
+    point: 'Coordinate',
     clear: 'Clear',
     png: 'PNG',
     pdf: 'PDF',
@@ -139,7 +140,7 @@ export default {
   },
   measure: {
     title: 'Measure',
-    empty: 'Pick distance, area, angle, or arc length. Endpoint, midpoint, center, and intersection snaps are on.',
+    empty: 'Pick distance, area, angle, arc length, or a coordinate. Endpoint, midpoint, center, and intersection snaps are on.',
     distance: 'Distance',
     area: 'Area',
     angle: 'Angle',
@@ -166,6 +167,7 @@ export default {
       area: 'Area (A): pick polygon vertices. Close on the first point or press Enter.',
       angle: 'Angle (N): pick the vertex, then one point on each arm.',
       arc: 'Arc length (L): pick a circle or arc, then the two ends, or pick three free points.',
+      point: 'Coordinate (I): pick one point to read its X and Y.',
     },
   },
   units: {

@@ -158,6 +158,9 @@ function runShortcut(action: ShortcutAction): void {
     case 'arc':
       void cad.runTool('arc')
       break
+    case 'point':
+      void cad.runTool('point')
+      break
     case 'clear':
       cad.clearMeasurements()
       break
@@ -615,6 +618,16 @@ function openedLabel(openedAt: number): string {
         >
           {{ t('toolbar.arc') }}
           <kbd>{{ buttonChord('arc') }}</kbd>
+        </button>
+        <button
+          type="button"
+          data-testid="tool-point"
+          :class="{ on: cad.state.tool === 'point' }"
+          :title="shortcutTitle('point')"
+          @click="cad.runTool('point')"
+        >
+          {{ t('toolbar.point') }}
+          <kbd>{{ buttonChord('point') }}</kbd>
         </button>
         <button type="button" data-testid="clear-measures" :title="shortcutTitle('clear')" @click="cad.clearMeasurements()">
           {{ t('toolbar.clear') }}

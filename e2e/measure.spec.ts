@@ -45,6 +45,49 @@ test('opens a DXF sample and measures a 100-unit distance', async ({ page }) => 
   await measureHundred(page)
 })
 
+test('queries a snapped point coordinate and keeps it when the scale changes', async ({ page }) => {
+  await openMeasureFixture(page)
+  await page.getByTestId('tool-point').click()
+  await expect(page.getByTestId('tool-point')).toHaveClass(/on/)
+  await expect(page.getByText('指定点').first()).toBeVisible()
+  const start = await page.evaluate(() => window.lantu.worldToClient(0, 0))
+  if (!start) throw new Error('origin is not on screen')
+  await page.mouse.click(start.x, start.y)
+  const list = page.getByTestId('measure-list')
+  await expect(list).toContainText('坐标')
+  await expect(list).toContainText('0.00, 0.00 mm')
+
+  await page.getByRole('button', { name: '1:100' }).click()
+  await expect(list).toContainText('0.00, 0.00 mm')
+  await expect(list).not.toContainText('图面')
+
+  await page.getByTestId('open-samples').click()
+  await page.getByTestId('sample-entities').click()
+  await expect(page.getByTestId('file-name')).toContainText('entities.dxf')
+  await page.getByRole('tab', { name: /measure-fixture\.dxf/ }).click()
+  await expect(page.getByTestId('file-name')).toContainText('measure-fixture.dxf')
+  await expect(page.getByTestId('measure-list')).toContainText('0.00, 0.00 mm')
+
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByTestId('export-csv').click()
+  const download = await downloadPromise
+  const saved = await download.path()
+  if (!saved) throw new Error('download was not saved')
+  const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await readFile(saved))
+  expect(text).toContain('1,坐标,"0.00, 0.00 mm","0.00, 0.00 mm",,1:100\r\n')
+
+  await page.getByTestId('measure-list').getByRole('button', { name: '删除' }).click()
+  await expect(page.getByTestId('measure-list')).toHaveCount(0)
+
+  await page.getByTestId('tool-point').click()
+  const again = await page.evaluate(() => window.lantu.worldToClient(0, 0))
+  if (!again) throw new Error('origin is not on screen')
+  await page.mouse.click(again.x, again.y)
+  await expect(page.getByTestId('measure-list')).toContainText('坐标')
+  await page.getByTestId('clear-measures').click()
+  await expect(page.getByTestId('measure-list')).toHaveCount(0)
+})
+
 test('exports the measurement list as a CSV download', async ({ page }) => {
   await page.goto('./')
   await expect(page.getByTestId('export-csv')).toBeDisabled()
