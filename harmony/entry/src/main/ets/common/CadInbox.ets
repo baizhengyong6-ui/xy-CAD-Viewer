@@ -79,4 +79,6 @@ function fileNameFromUri(uri: string): string {
 function isDrawing(name: string): boolean {
   const lower = name.toLowerCase()
   return lower.endsWith('.dwg') || lower.endsWith('.dxf')
+    || lower.endsWith('.sldprt') || lower.endsWith('.sldasm') || lower.endsWith('.slddrw')
+    || lower.endsWith('.rvt') || lower.endsWith('.rfa') || lower.endsWith('.rte')
 }

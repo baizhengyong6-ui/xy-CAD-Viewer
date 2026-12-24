@@ -64,6 +64,22 @@
         "mimeType": "image/vnd.dxf",
         "role": "Viewer",
         "rank": "Default"
+      },
+      {
+        "ext": ["sldprt", "sldasm", "slddrw"],
+        "name": "SolidWorks file",
+        "description": "SolidWorks part, assembly, or drawing preview",
+        "mimeType": "application/octet-stream",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": ["rvt", "rfa", "rte"],
+        "name": "Revit file",
+        "description": "Revit project, family, or template preview",
+        "mimeType": "application/octet-stream",
+        "role": "Viewer",
+        "rank": "Default"
       }
     ],
     "linux": {

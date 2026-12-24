@@ -1,0 +1,10 @@
+nist_ftc_06.sldprt
+  NIST MBE PMI FTC-06, SolidWorks 2018. U.S. government work, public domain
+  under 17 U.S.C. §105. Copied from the NIST MBE PMI CAD models via
+  github.com/cadmpeg/cadmpeg corpus/nist-pmi. Acknowledgement requested by
+  NIST; the NIST logo is not used.
+
+empty.rfa
+  Minimal Revit family from DynamoDS/RevitTestFramework
+  src/Tests/Samples/empty.rfa, MIT License, Copyright 2014 Autodesk.
+  Redistributed here as a preview-extraction fixture.

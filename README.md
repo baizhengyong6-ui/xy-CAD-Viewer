@@ -1,6 +1,6 @@
 # 鑫垚CAD看图
 
-鑫垚CAD看图（Xinyao CAD Viewer）是一个开源（GPL-3.0）的跨平台 CAD 看图程序。浏览器里是同一套静态 Web 核心；桌面版用 Tauri 2 把这份核心包进系统窗口。打开本地 DWG / DXF，平移缩放，开关图层，切换模型与布局，做距离、面积、角度、弧长和坐标测量，点选图元看特性，并把当前视图导出成带标注的 PNG 或 PDF。
+鑫垚CAD看图（Xinyao CAD Viewer）是一个开源（GPL-3.0）的跨平台 CAD 看图程序。浏览器里是同一套静态 Web 核心；桌面版用 Tauri 2 把这份核心包进系统窗口。打开本地 DWG / DXF，平移缩放，开关图层，切换模型与布局，做距离、面积、角度、弧长和坐标测量，点选图元看特性，并把当前视图导出成带标注的 PNG 或 PDF。SolidWorks（`.sldprt` / `.sldasm` / `.slddrw`）和 Revit（`.rvt` / `.rfa` / `.rte`）可以打开，但只显示文件里保存的预览图和能读到的元数据，不能当作完整三维模型来测量。
 
 应用不依赖服务器。界面默认简体中文，文案在 `src/i18n`，可以切到英文。窗口标题是「鑫垚CAD看图」。安装包和可执行文件名用 ASCII `XinyaoCADViewer`，避免 Windows 资源编译器拒绝非 ASCII 版本信息。
 
@@ -21,6 +21,7 @@
 ## 功能
 
 - 打开本地 `.dwg` / `.dxf`：文件选择、拖放，以及写在 IndexedDB 里的最近文件。
+- 打开 SolidWorks `.sldprt` / `.sldasm` / `.slddrw` 与 Revit `.rvt` / `.rfa` / `.rte`：读取内嵌预览图。SolidWorks 2015 年以后的专用容器和更早的 OLE 文件都能找预览；Revit 读取 `RevitPreview4.0` 和 `BasicFileInfo`。没有预览或文件损坏时给出中文说明，不会假装打开了完整模型。
 - 内置示例：直线、圆弧、多段线、填充、标注、块、中文文字、多图层和布局。
 - 滚轮缩放、全图、放大缩小；选择模式下中键平移，平移工具下左键拖动。触屏沿用内核的双指缩放和拖动。
 - 图层显示/隐藏放在顶部工具栏的图层菜单里，可以按名称搜索、隔离某一图层，并恢复隔离前的显示，也可以冻结或解冻；模型空间与图纸空间布局切换。
@@ -55,7 +56,7 @@ npm run desktop:dev     # 开发：连到上面的 Vite
 npm run desktop:build   # 为本机平台打安装包
 ```
 
-命令行打开图纸，以及双击 / “打开方式”关联的 `.dwg`、`.dxf`，都会交给 `window.openCadFile`。程序是单实例：已经开着时再打开另一个文件，会交给当前窗口。桌面上的「打开」和 PNG、PDF、测量 CSV 导出使用系统对话框。「关于」里写明 GPL-3.0 和 LibreDWG。
+命令行打开图纸，以及双击 / “打开方式”关联的 `.dwg`、`.dxf`、SolidWorks 和 Revit 后缀，都会交给 `window.openCadFile`。程序是单实例：已经开着时再打开另一个文件，会交给当前窗口。桌面上的「打开」和 PNG、PDF、测量 CSV 导出使用系统对话框。「关于」里写明 GPL-3.0 和 LibreDWG。
 
 在 Linux 上交叉编译 Windows NSIS 安装包（实验性，不能打 MSI）：
 
@@ -114,7 +115,7 @@ npm run android:build
 
 工程在 `harmony/`，stage 模型，ArkTS。`deviceTypes` 包含 phone、tablet、2in1，窗口里是一块铺满的 ArkWeb。页面从 `https://xinyao.local/` 加载，`WebSchemeHandler` 把这个地址映射到 `resources/rawfile/www`，`.wasm` 用 `application/wasm`，worker 脚本用 `text/javascript`，这样离线也能创建 Worker 和编译 WASM。WebGL2 依赖系统 ArkWeb，工程按这个前提写，没有在真机上核实。
 
-「打开」用 `DocumentViewPicker`，只列出 `.dwg` / `.dxf`。「打开方式」靠 `utd.json5` 里声明的 `com.xinyao.cadviewer.dwg` 和 `.dxf`。字节留在原生侧，页面再 `fetch('https://xinyao.local/inbox/…')` 取走，避免把整张图纸塞进一段 JavaScript 字符串。超过 96 MB 会弹出中文提示。
+「打开」用 `DocumentViewPicker`，列出 `.dwg` / `.dxf` 以及 SolidWorks、Revit 后缀。「打开方式」靠 `utd.json5` 里声明的对应类型。字节留在原生侧，页面再 `fetch('https://xinyao.local/inbox/…')` 取走，避免把整张图纸塞进一段 JavaScript 字符串。超过 96 MB 会弹出中文提示。
 
 网页资源不进 git。打包前执行：
 
@@ -170,6 +171,8 @@ DWG 解析跑在 Web Worker 里。`npm run dev` / `npm run build` 会把 `libred
 | `public/samples/dwg/measure-fixture.dwg` | 上表 DXF 经 LibreDWG 写成的 R2000 |
 | `public/samples/dwg/plan-zh.dwg` | 同上 |
 | `public/samples/dwg/libredwg-*-r2004.dwg` | GNU LibreDWG 测试数据里的 R2004 直线和文字 |
+| `public/samples/native/nist_ftc_06.sldprt` | NIST 公开的 SolidWorks 2018 零件，用来核对内嵌预览 |
+| `public/samples/native/empty.rfa` | MIT 许可的最小 Revit 族，用来核对预览和版本信息 |
 
 DXF 由 `scripts/generate_samples.py` 生成，与本仓库一样按 GPL-3.0 授权。上游 DWG 的出处写在 `public/samples/dwg/SOURCE.txt`。
 
@@ -181,6 +184,7 @@ src/
   dwg/types.ts            可替换的 DWG 解析器接口
   dwg/libredwg.ts         默认实现：@mlightcad/libredwg-converter（GPL-3.0）
   dwg/active.ts           当前启用哪一个解析器
+  formats/preview.ts      SolidWorks / Revit 内嵌预览与元数据
   measure/math.ts         距离、面积、角度、弧长、单位换算（有单测）
   measure/format.ts       测量结果的单位、小数位、比例和复制文本（有单测）
   measure/csv.ts          测量列表导出 CSV（有单测）
@@ -225,5 +229,6 @@ const client = window.lantu.worldToClient(0, 0) // 图纸坐标 → 视口 CSS �
 3. **HarmonyOS NEXT（手机 / 平板 / 2in1）**：ArkTS 工程已能在 DevEco 里打开。ArkWeb 用自定义 scheme 提供 wasm 和 worker。真机签名和运行还要你本机的开发者证书。
 4. **解析器**：复杂或较新的 DWG 可换成商业库，只替换 `src/dwg/active.ts`。
 5. 图纸空间视口、SHX 大字体的字形宽度、以及把测量写回文件，留到后续阶段。
+6. SolidWorks / Revit 目前只显示内嵌预览。完整几何需要以后另接可在本机运行、且与 GPL-3.0 兼容的解析器；STEP、IFC 这类交换格式也不在这一步里。
 
 阶段一实际测到的结果、做不到的事和体积，见 [docs/phase1-report.md](docs/phase1-report.md)。

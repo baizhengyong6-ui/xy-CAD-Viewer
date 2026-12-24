@@ -1,3 +1,5 @@
+import { desktopDialogExtensions, pathLooksOpenable } from '../formats/extensions'
+
 export function isDesktopShell(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 }
@@ -42,7 +44,7 @@ export async function pickDrawingPath(): Promise<string | null> {
   const { open } = await import('@tauri-apps/plugin-dialog')
   const selected = await open({
     multiple: false,
-    filters: [{ name: 'DWG / DXF', extensions: ['dwg', 'dxf'] }],
+    filters: [{ name: 'CAD / SolidWorks / Revit', extensions: desktopDialogExtensions() }],
   })
   return typeof selected === 'string' ? selected : null
 }
@@ -86,8 +88,7 @@ export async function bindDesktopOpens(openPath: (path: string) => Promise<void>
     unlistenDrop = await getCurrentWebview().onDragDropEvent((event) => {
       if (event.payload.type !== 'drop') return
       for (const path of event.payload.paths) {
-        const lower = path.toLowerCase()
-        if (lower.endsWith('.dwg') || lower.endsWith('.dxf')) void openPath(path)
+        if (pathLooksOpenable(path)) void openPath(path)
       }
     })
   } catch (error) {

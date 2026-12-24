@@ -24,7 +24,8 @@
 
             <!-- Open with / 用其他应用打开. content:// URIs from WeChat, QQ, and
                  file managers often arrive as application/octet-stream or */*.
-                 The activity keeps only names that end in .dwg or .dxf. -->
+                 The activity keeps names that end in .dwg, .dxf, .sldprt, .sldasm,
+                 .slddrw, .rvt, .rfa, or .rte. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
