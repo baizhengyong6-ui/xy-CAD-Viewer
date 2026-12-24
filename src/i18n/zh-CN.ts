@@ -20,6 +20,7 @@ export default {
     area: '面积',
     angle: '角度',
     arc: '弧长',
+    point: '坐标',
     clear: '清除',
     png: 'PNG',
     pdf: 'PDF',
@@ -118,7 +119,7 @@ export default {
   },
   measure: {
     title: '测量',
-    empty: '选择距离、面积、角度或弧长，在图上取点。端点、中点、圆心和交点会吸附。',
+    empty: '选择距离、面积、角度、弧长或坐标，在图上取点。端点、中点、圆心和交点会吸附。',
     distance: '距离',
     area: '面积',
     angle: '角度',
@@ -145,6 +146,7 @@ export default {
       area: '面积（A）：依次点多边形顶点，靠近起点或按 Enter 结束。',
       angle: '角度（N）：先点顶点，再点两条边上的点。',
       arc: '弧长（L）：点在圆或弧上，再点弧的两端；或直接点三个点。',
+      point: '坐标（I）：在图上点一个点，显示该点的 X、Y。',
     },
   },
   units: {

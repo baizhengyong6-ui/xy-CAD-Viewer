@@ -43,8 +43,12 @@ export function formatAngle(radians: number, precision: number): string {
   return `${formatNumber((radians * 180) / Math.PI, precision)}°`
 }
 
-export function formatPoint(x: number, y: number, precision: number): string {
-  return `${formatNumber(x, precision)}, ${formatNumber(y, precision)}`
+/** Coordinates convert with the display unit and never take the drawing scale. */
+export function formatPoint(x: number, y: number, options: MeasureDisplay): string {
+  const unit = resolveDisplayUnit(options.displayUnit, options.drawingUnit)
+  const shownX = convertLength(x, options.drawingUnit, unit)
+  const shownY = convertLength(y, options.drawingUnit, unit)
+  return withSymbol(`${formatNumber(shownX, options.precision)}, ${formatNumber(shownY, options.precision)}`, unit)
 }
 
 /** Copy text. Angle and point ignore scale; other types include both values when scale is not 1. */
