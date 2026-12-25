@@ -51,6 +51,19 @@ describe('recent drawing cache', () => {
     expect(await listRecent()).toEqual([])
   })
 
+  it('caches a 32 MB Revit project that used to exceed the old 30 MB limit', async () => {
+    const data = new ArrayBuffer(32 * 1024 * 1024)
+    await rememberOpenedFile({
+      name: 'tower.rvt',
+      size: data.byteLength,
+      data,
+    })
+    const [entry] = await listRecent()
+    expect(entry).toMatchObject({ name: 'tower.rvt', stored: true, size: data.byteLength })
+    expect((await loadRecent(entry!.id))?.byteLength).toBe(data.byteLength)
+    expect(canStoreRecentBlob(32 * 1024 * 1024)).toBe(true)
+  })
+
   it('keeps a desktop path even when the drawing is too large to cache', async () => {
     await rememberOpenedFile({
       name: 'site.dwg',

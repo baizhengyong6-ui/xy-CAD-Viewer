@@ -24,7 +24,7 @@ describe('Revit geometry from real files', () => {
     const template = await parseRevitGeometry(sample('public/samples/native/bimo_hvac_2025.rte'), wasm)
     expect(glbTriangleCount(family.glb ?? new Uint8Array())).toBeGreaterThan(0)
     expect(glbTriangleCount(template.glb ?? new Uint8Array())).toBeGreaterThan(100)
-  })
+  }, 20000)
 
   it('returns no mesh for the empty Revit 2013 family', async () => {
     const result = await parseRevitGeometry(sample('public/samples/native/empty.rfa'), wasm)

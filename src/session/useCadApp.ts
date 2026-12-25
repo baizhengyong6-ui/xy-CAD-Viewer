@@ -301,6 +301,7 @@ export function useCadApp() {
   let modelViewer: Model3dViewer | null = null
   let modelHost: HTMLElement | null = null
   let modelPickWait: ((point: Point3 | null) => void) | null = null
+  const modelHostWaiters: Array<() => void> = []
 
   function mobileTabs(): boolean {
     if (isMobileShell()) return true
@@ -525,6 +526,11 @@ export function useCadApp() {
   }
 
   async function ensureModelViewer(): Promise<Model3dViewer | null> {
+    if (!modelHost) {
+      await new Promise<void>((resolve) => {
+        modelHostWaiters.push(resolve)
+      })
+    }
     if (!modelHost) return null
     if (!modelViewer) modelViewer = new Model3dViewer(modelHost)
     return modelViewer
@@ -1631,6 +1637,9 @@ export function useCadApp() {
     },
     attachModelHost(host: HTMLElement | null) {
       modelHost = host
+      if (!host) return
+      const waiters = modelHostWaiters.splice(0)
+      for (const waiter of waiters) waiter()
     },
     zoomExtents() {
       if (state.model) {

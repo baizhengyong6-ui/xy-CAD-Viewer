@@ -17,6 +17,33 @@ test('reopens a DWG from recent files after the parser consumes the original byt
   await expect(page.locator('.toast')).toHaveCount(0)
 })
 
+test('reopens SolidWorks and Revit files from recent files', async ({ page }) => {
+  await page.goto('./')
+  await page.getByTestId('file-input').setInputFiles('public/samples/native/nist_ftc_06.sldprt')
+  await expect(page.getByTestId('model3d-canvas')).toBeVisible()
+  await page.getByTestId('file-input').setInputFiles('public/samples/native/office_layout_2024.rvt')
+  await expect(page.getByTestId('file-name')).toContainText('office_layout_2024.rvt')
+  await expect(page.getByTestId('model3d-canvas')).toBeVisible()
+  await page.getByTestId('file-input').setInputFiles('public/samples/native/lego_brick.slddrw')
+  await expect(page.getByTestId('preview-image')).toBeVisible()
+
+  await page.reload()
+  await page.getByTestId('recent-item').filter({ hasText: 'nist_ftc_06.sldprt' }).click()
+  await expect(page.getByTestId('file-name')).toContainText('nist_ftc_06.sldprt')
+  await expect(page.getByTestId('model3d-canvas')).toBeVisible()
+  await expect(page.locator('.toast')).toHaveCount(0)
+
+  await page.getByTestId('recent-item').filter({ hasText: 'office_layout_2024.rvt' }).click()
+  await expect(page.getByTestId('file-name')).toContainText('office_layout_2024.rvt')
+  await expect(page.getByTestId('model3d-canvas')).toBeVisible()
+  await expect(page.locator('.toast')).toHaveCount(0)
+
+  await page.getByTestId('recent-item').filter({ hasText: 'lego_brick.slddrw' }).click()
+  await expect(page.getByTestId('file-name')).toContainText('lego_brick.slddrw')
+  await expect(page.getByTestId('preview-image')).toBeVisible()
+  await expect(page.locator('.toast')).toHaveCount(0)
+})
+
 test('asks the user to choose the file again when a recent entry has no cache', async ({ page }) => {
   await page.goto('./')
   await page.getByTestId('file-input').setInputFiles('public/samples/dxf/measure-fixture.dxf')
