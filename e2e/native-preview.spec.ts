@@ -1,5 +1,14 @@
 import { expect, test } from '@playwright/test'
 
+test('opens a SolidWorks part immediately, before the DWG viewer finishes starting', async ({ page }) => {
+  await page.goto('./')
+  await page.getByTestId('file-input').setInputFiles('public/samples/native/nist_ftc_06.sldprt')
+  await expect(page.getByTestId('file-name')).toContainText('nist_ftc_06.sldprt')
+  await expect(page.getByTestId('native-model')).toBeVisible()
+  await expect(page.getByTestId('model3d-canvas')).toBeVisible()
+  await expect(page.getByTestId('stage')).toHaveAttribute('data-view-ready', 'true')
+})
+
 test('opens a SolidWorks part as a rotatable 3D mesh and keeps DWG/DXF measurement working', async ({ page }) => {
   await page.goto('./')
   await page.getByTestId('open-samples').click()
@@ -45,6 +54,26 @@ test('opens a Revit project as 3D geometry and falls back for a drawing', async 
     buffer: Buffer.from('not a drawing'),
   })
   await expect(page.getByRole('status')).toContainText('SolidWorks')
+})
+
+test('opens the remaining SolidWorks and Revit sample formats', async ({ page }) => {
+  await page.goto('./')
+  await page.getByTestId('open-samples').click()
+  await page.getByTestId('sample-nist-sldasm').click()
+  await expect(page.getByTestId('file-name')).toContainText('nist_mtc_box.sldasm')
+  await expect(page.getByTestId('model3d-canvas')).toBeVisible()
+
+  await page.getByTestId('open-samples').click()
+  await page.getByTestId('sample-bimo-rfa').click()
+  await expect(page.getByTestId('file-name')).toContainText('bimo_evaporator_2025.rfa')
+  await expect(page.getByTestId('native-model')).toBeVisible()
+  await expect(page.getByTestId('model3d-canvas')).toBeVisible()
+  await expect(page.getByTestId('model-banner')).toContainText('三维几何')
+
+  await page.getByTestId('open-samples').click()
+  await page.getByTestId('sample-bimo-rte').click()
+  await expect(page.getByTestId('file-name')).toContainText('bimo_hvac_2025.rte')
+  await expect(page.getByTestId('model3d-canvas')).toBeVisible()
 })
 
 test('falls back to the embedded preview when a Revit family has no mesh', async ({ page }) => {

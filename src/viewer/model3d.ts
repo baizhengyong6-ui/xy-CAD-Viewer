@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { TriangleMesh } from '../formats/mesh'
 import type { Point3 } from '../measure/mesh'
+import { prepareModelScene } from './modelDisplay'
 
 export type ModelPickHandler = (point: Point3) => void
 
@@ -93,6 +94,7 @@ export class Model3dViewer {
       const position = geometry.getAttribute('position')
       triangles += index ? index.count / 3 : position ? position.count / 3 : 0
     })
+    prepareModelScene(gltf.scene)
     this.setRoot(gltf.scene)
     return Math.floor(triangles)
   }

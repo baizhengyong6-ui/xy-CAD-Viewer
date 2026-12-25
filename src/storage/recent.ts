@@ -12,7 +12,7 @@ const DB_VERSION = 1
 const META = 'meta'
 const BLOBS = 'blobs'
 const MAX_ITEMS = 8
-export const MAX_RECENT_BLOB_BYTES = 30 * 1024 * 1024
+export const MAX_RECENT_BLOB_BYTES = 96 * 1024 * 1024
 
 export interface RememberRecentInput {
   name: string

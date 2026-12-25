@@ -313,8 +313,8 @@ onMounted(async () => {
   }
   applyCompact()
   query.addEventListener('change', applyCompact)
-  if (host.value) await cad.mount(host.value)
   cad.attachModelHost(modelHost.value)
+  if (host.value) await cad.mount(host.value)
 })
 
 function onResize(): void {

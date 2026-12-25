@@ -17,6 +17,14 @@ declare module 'three' {
     multiplyScalar(n: number): this
     length(): number
   }
+  export class Color {
+    r: number
+    g: number
+    b: number
+    constructor(color?: number)
+    lerp(color: Color, alpha: number): this
+    getHex(): number
+  }
   export class Box3 {
     isEmpty(): boolean
     setFromObject(object: Object3D): this
@@ -35,12 +43,18 @@ declare module 'three' {
     setIndex(index: BufferAttribute): this
     getIndex(): BufferAttribute | null
     getAttribute(name: string): BufferAttribute
+    computeVertexNormals(): void
     dispose(): void
   }
+  export class BoxGeometry extends BufferGeometry {
+    constructor(width?: number, height?: number, depth?: number)
+  }
   export class Material {
+    side: number
     dispose(): void
   }
   export class MeshStandardMaterial extends Material {
+    color: Color
     constructor(params?: Record<string, unknown>)
   }
   export class Mesh extends Object3D {
