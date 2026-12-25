@@ -21,6 +21,12 @@ import {
   type AcTrView2d,
 } from '@mlightcad/cad-simple-viewer'
 import {
+  applyDrawingAnnotationStyle,
+  getActiveAnnotationStyle,
+  resetDrawingAnnotationStyle,
+  syncMeasurementArrowSizes,
+} from '../measure/applyDimStyle'
+import {
   SNAP_KIND_ORDER,
   SNAP_STORAGE_KEY,
   readSnapSettings,
@@ -528,12 +534,22 @@ export function useCadApp() {
       state.measurements = []
       state.layers = []
       unbindLayers()
+      resetDrawingAnnotationStyle()
       return
     }
+    applyCurrentDrawingAnnotationStyle()
     refreshLayers()
     refreshLayouts()
     refreshProperties()
     refreshMeasurements()
+  }
+
+  function applyCurrentDrawingAnnotationStyle(): void {
+    try {
+      applyDrawingAnnotationStyle(AcApDocManager.instance.curDocument.database)
+    } catch {
+      resetDrawingAnnotationStyle()
+    }
   }
 
   function refreshLayouts(): void {
@@ -672,6 +688,7 @@ export function useCadApp() {
       configureTouchSnap(current, () => state.snapEnabled && !state.snapSuspended)
       if (current) {
         await current.waitUntilIdle(20000)
+        applyCurrentDrawingAnnotationStyle()
         current.zoomToFitDrawing()
       }
       state.viewReady = true
@@ -907,12 +924,14 @@ export function useCadApp() {
       return
     }
     state.tool = tool
+    applyCurrentDrawingAnnotationStyle()
     await runMeasureTool(tool, token)
   }
 
   async function runMeasureTool(tool: MeasureToolId, token: number): Promise<void> {
     try {
       while (toolToken === token && state.tool === tool) {
+        applyCurrentDrawingAnnotationStyle()
         refreshMeasurements()
         const previousCount = state.measurements.length
         await AcApDocManager.instance.executeCommandString(COMMANDS[tool])
@@ -985,7 +1004,16 @@ export function useCadApp() {
     stopMiddlePan = installMiddlePanGuard(host, () => keepMiddleButtonPan(view()))
     applySnap(false)
     await AcApDocManager.instance.loadDefaultFonts(['simsun'])
-    stopMeasure = subscribeMeasurements(() => refreshMeasurements())
+    stopMeasure = subscribeMeasurements(() => {
+      refreshMeasurements()
+      const current = view()
+      if (!current || !state.hasDrawing) return
+      try {
+        syncMeasurementArrowSizes(current, AcApDocManager.instance.curDocument.database)
+      } catch {
+        // Overlay republish is best-effort; the measurement itself is already stored.
+      }
+    })
     selectionListener = () => refreshProperties()
     const selection = AcApDocManager.instance.curView.selectionSet
     selection.events.selectionAdded.addEventListener(selectionListener)
@@ -1014,6 +1042,16 @@ export function useCadApp() {
     installBridge({
       openCadFile: (name, data, path) => openBuffer(name, data, true, path),
       worldToClient,
+      measurementDrawStyle: () => {
+        const style = getActiveAnnotationStyle()
+        return {
+          source: style.source,
+          styleName: style.styleName,
+          color: { ...style.color },
+          textHeight: style.textHeight,
+          arrowSize: style.arrowSize,
+        }
+      },
     })
     if (isDesktopShell()) {
       void probeDesktopAssets()

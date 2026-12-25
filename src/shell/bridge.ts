@@ -3,10 +3,19 @@ export interface WorldPoint {
   y: number
 }
 
+export interface MeasurementDrawStyleSnapshot {
+  source: string
+  styleName: string
+  color: { r: number; g: number; b: number }
+  textHeight: number
+  arrowSize: number
+}
+
 export interface LantuBridge {
   /** Shells (Tauri, Capacitor, ArkWeb) push a local file without a browser picker. */
   openCadFile(name: string, data: ArrayBuffer, path?: string): Promise<boolean>
   worldToClient(x: number, y: number): WorldPoint | null
+  measurementDrawStyle?: () => MeasurementDrawStyleSnapshot
 }
 
 export interface HarmonyHost {
