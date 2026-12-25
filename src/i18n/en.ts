@@ -163,11 +163,11 @@ export default {
     hints: {
       select: 'Click an entity for properties. Scroll to zoom. Middle-drag, or use Pan, to move. Press ? for keyboard shortcuts.',
       pan: 'Pan (P): drag with the left button. Press P or click Pan again to return to selection.',
-      distance: 'Distance (D): pick two points.',
-      area: 'Area (A): pick polygon vertices. Close on the first point or press Enter.',
-      angle: 'Angle (N): pick the vertex, then one point on each arm.',
-      arc: 'Arc length (L): pick a circle or arc, then the two ends, or pick three free points.',
-      point: 'Coordinate (I): pick one point to read its X and Y.',
+      distance: 'Distance (D): pick two points. Stay in the tool to measure another span. Esc or click again to leave.',
+      area: 'Area (A): pick polygon vertices. Close on the first point or press Enter. Stay in the tool to measure another area. Esc or click again to leave.',
+      angle: 'Angle (N): pick the vertex, then one point on each arm. Stay in the tool to measure another angle. Esc or click again to leave.',
+      arc: 'Arc length (L): pick a circle or arc, then the two ends, or pick three free points. Stay in the tool to measure another arc. Esc or click again to leave.',
+      point: 'Coordinate (I): pick one point to read its X and Y. Stay in the tool to query another point. Esc or click again to leave.',
     },
   },
   units: {
