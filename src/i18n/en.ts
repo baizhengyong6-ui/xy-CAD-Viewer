@@ -163,7 +163,7 @@ export default {
     },
     hints: {
       select: 'Click an entity for properties. Scroll to zoom. Middle-drag, or use Pan, to move. Press ? for keyboard shortcuts.',
-      pan: 'Pan (P): drag with the left button. Press P or click Pan again to return to selection.',
+      pan: 'Pan (P): drag with the left button. Middle-drag always pans. Press P or click Pan again to return to selection.',
       distance: 'Distance (D): pick two points. Stay in the tool to measure another span. Esc or click again to leave.',
       area: 'Area (A): pick polygon vertices. Close on the first point or press Enter. Stay in the tool to measure another area. Esc or click again to leave.',
       angle: 'Angle (N): pick the vertex, then one point on each arm. Stay in the tool to measure another angle. Esc or click again to leave.',
@@ -219,5 +219,9 @@ export default {
   },
   export: {
     footer: '{name} · Lantu',
+    pdfTopLeft: 'Specify the drawing top-left corner',
+    pdfBottomRight: 'Specify the drawing bottom-right corner',
+    pdfHint: 'Export PDF: pick the drawing top-left corner, then the bottom-right corner. Use Extents, Zoom, or Pan as needed. Esc cancels.',
+    pdfTooSmall: 'That window is too small. Pick the top-left and bottom-right corners again.',
   },
 }

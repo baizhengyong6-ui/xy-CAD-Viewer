@@ -4,6 +4,8 @@ import {
   AcApOpenViewMode,
   AcApSettingManager,
   AcEdOpenMode,
+  AcEdPromptBoxOptions,
+  AcEdPromptStatus,
   AcEdViewMode,
   acapListFindLayouts,
   clearLayoutMeasurements,
@@ -32,6 +34,7 @@ import { createDefaultDwgParser } from '../dwg/active'
 import { fileKind } from '../formats/extensions'
 import { inspectNativeFile, NativePreviewError } from '../formats/preview'
 import { i18n } from '../i18n'
+import { installMiddlePanGuard, keepMiddleButtonPan } from '../input/middlePan'
 import { buildMeasurementCsv, measurementCsvFilename, measurementUnitLabel } from '../measure/csv'
 import {
   formatAngle,
@@ -52,7 +55,8 @@ import {
   type RecentFile,
 } from '../storage/recent'
 import { planRecentOpen } from '../storage/recentOpen'
-import { captureView, dataUrlToBytes, downloadDataUrl, downloadPdf, renderPdfBytes, type ExportLabel } from '../viewer/exportImage'
+import { capturePlotRegion, captureView, dataUrlToBytes, downloadDataUrl, downloadPdf, renderPdfBytes, type ExportLabel } from '../viewer/exportImage'
+import { plotBoxFromUnknown, plotBoxIsUsable } from '../viewer/exportRegion'
 import { describeEntity, type PropertyRow } from '../viewer/properties'
 import { installBridge } from '../shell/bridge'
 import {
@@ -244,10 +248,12 @@ export function useCadApp() {
     precision: saved.precision,
     cursor: null as Point2 | null,
     copiedId: '',
+    pdfSelecting: false,
   })
 
   let toolToken = 0
   let stopMeasure: (() => void) | null = null
+  let stopMiddlePan: (() => void) | null = null
   let layerListener: ((payload: { layers: LayerRow[] }) => void) | null = null
   let boundLayerStore: { events: { changed: { removeEventListener(listener: (payload: { layers: LayerRow[] }) => void): void } } } | null = null
   let selectionListener: (() => void) | null = null
@@ -615,6 +621,7 @@ export function useCadApp() {
       state.error = translate('errors.type')
       return false
     }
+    if (state.pdfSelecting) cancelTool()
     if (isMobileShell() && data.byteLength > MOBILE_DRAWING_LIMIT_BYTES) {
       state.error = translate('errors.memory', { size: formatByteSize(data.byteLength) })
       return false
@@ -669,6 +676,7 @@ export function useCadApp() {
       }
       state.viewReady = true
       setNavigation('select')
+      keepMiddleButtonPan(view())
       if (remember) await rememberOpened(name, size, cacheCopy, path)
       return true
     } catch (error) {
@@ -778,6 +786,7 @@ export function useCadApp() {
     syncDocumentUi()
     state.viewReady = true
     setNavigation('select')
+    keepMiddleButtonPan(view())
   }
 
   async function closeTab(id: string): Promise<void> {
@@ -850,6 +859,7 @@ export function useCadApp() {
         // The view can be mid-teardown when a measure command ends.
       }
     }
+    keepMiddleButtonPan(current)
     state.tool = tool
   }
 
@@ -862,6 +872,7 @@ export function useCadApp() {
   }
 
   function cancelTool(): void {
+    state.pdfSelecting = false
     if (!state.hasDrawing) return
     toolToken += 1
     try {
@@ -969,6 +980,9 @@ export function useCadApp() {
       webworkerFileUrls: { dwgParser, mtextRender: mtext },
     })
     configureTouchSnap(view(), () => state.snapEnabled && !state.snapSuspended)
+    keepMiddleButtonPan(view())
+    stopMiddlePan?.()
+    stopMiddlePan = installMiddlePanGuard(host, () => keepMiddleButtonPan(view()))
     applySnap(false)
     await AcApDocManager.instance.loadDefaultFonts(['simsun'])
     stopMeasure = subscribeMeasurements(() => refreshMeasurements())
@@ -1118,9 +1132,27 @@ export function useCadApp() {
       state.error = translate('errors.empty')
       return
     }
+    if (state.pdfSelecting) return
+    cancelTool()
+    const tabId = state.activeTabId
+    state.pdfSelecting = true
     try {
+      const options = new AcEdPromptBoxOptions(
+        translate('export.pdfTopLeft'),
+        translate('export.pdfBottomRight'),
+      )
+      const picked = await AcApDocManager.instance.editor.getBox(options)
+      if (picked.status !== AcEdPromptStatus.OK || !picked.value) return
+      if (state.activeTabId !== tabId) return
+      const box = plotBoxFromUnknown(picked.value)
+      if (!plotBoxIsUsable(box)) {
+        state.error = translate('export.pdfTooSmall')
+        return
+      }
+      const latest = view()
+      if (!latest) throw new Error('missing view')
       const footer = translate('export.footer', { name: state.fileName })
-      const dataUrl = await captureView(current, exportLabels(), footer)
+      const dataUrl = await capturePlotRegion(latest, box, exportLabels(), footer)
       const stem = state.fileName.replace(/\.(dwg|dxf)$/i, '')
       const bytes = await renderPdfBytes(dataUrl)
       if (isMobileShell()) await shareMobileFile('pdf', bytes, `${stem}.pdf`)
@@ -1129,6 +1161,9 @@ export function useCadApp() {
     } catch (error) {
       console.error(error)
       state.error = translate('errors.export')
+    } finally {
+      state.pdfSelecting = false
+      setNavigation('select')
     }
   }
 
@@ -1166,6 +1201,7 @@ export function useCadApp() {
 
   onBeforeUnmount(() => {
     stopMeasure?.()
+    stopMiddlePan?.()
     unbindLayers()
     for (const session of previewSessions.values()) {
       if (session.url) URL.revokeObjectURL(session.url)
@@ -1248,6 +1284,8 @@ export function useCadApp() {
       state.activeLayoutId = btrId
       notifyMeasurementLayoutChanged()
       current.zoomToFitDrawing(undefined, btrId)
+      if (state.tool === 'pan') current.mode = AcEdViewMode.PAN
+      keepMiddleButtonPan(current)
       refreshMeasurements()
     },
     zoomExtents() {
