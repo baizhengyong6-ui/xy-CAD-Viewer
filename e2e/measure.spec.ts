@@ -88,6 +88,39 @@ test('queries a snapped point coordinate and keeps it when the scale changes', a
   await expect(page.getByTestId('measure-list')).toHaveCount(0)
 })
 
+test('defaults new measurements to the drawing dimension style', async ({ page }) => {
+  await page.goto('./')
+  await page.getByTestId('open-samples').click()
+  await page.getByTestId('sample-plan-zh').click()
+  await expect(page.getByTestId('file-name')).toContainText('plan-zh.dxf')
+  await expect(page.getByTestId('stage')).toHaveAttribute('data-view-ready', 'true')
+
+  const planStyle = await page.evaluate(() => window.lantu.measurementDrawStyle?.())
+  expect(planStyle?.source).toBe('most-used')
+  expect(planStyle?.styleName).toBe('Standard')
+  expect(planStyle?.textHeight).toBe(1)
+  expect(planStyle?.arrowSize).toBe(0.25)
+  expect(planStyle?.color).toEqual({ r: 255, g: 255, b: 0 })
+
+  await page.getByTestId('tool-distance').click()
+  const ends = await page.evaluate(() => ({
+    start: window.lantu.worldToClient(0, 0),
+    end: window.lantu.worldToClient(12000, 0),
+  }))
+  if (!ends.start || !ends.end) throw new Error('plan dimension points are not on screen')
+  await page.mouse.click(ends.start.x, ends.start.y)
+  await page.mouse.click(ends.end.x, ends.end.y)
+  await expect(page.getByTestId('measure-list')).toContainText(/12000/)
+
+  await page.getByTestId('open-samples').click()
+  await page.getByTestId('sample-measure-fixture').click()
+  await expect(page.getByTestId('file-name')).toContainText('measure-fixture.dxf')
+  await expect(page.getByTestId('stage')).toHaveAttribute('data-view-ready', 'true')
+  const fallback = await page.evaluate(() => window.lantu.measurementDrawStyle?.())
+  expect(fallback?.source).toBe('fallback')
+  expect(fallback?.color).toEqual({ r: 96, g: 165, b: 250 })
+})
+
 test('exports the measurement list as a CSV download', async ({ page }) => {
   await page.goto('./')
   await expect(page.getByTestId('export-csv')).toBeDisabled()
