@@ -17,6 +17,9 @@ describe('Revit geometry from real files', () => {
     const result = await parseRevitGeometry(sample('public/samples/native/office_layout_2024.rvt'), wasm)
     expect(result.glb).not.toBeNull()
     expect(glbTriangleCount(result.glb!)).toBeGreaterThan(100)
+    expect(result.groups.some((group) => group.kind === 'component')).toBe(true)
+    expect(result.groups.some((group) => group.kind === 'category' && group.name === '墙')).toBe(true)
+    expect(result.groups.some((group) => group.kind === 'storey' && group.name === 'Level 0')).toBe(true)
   })
 
   it('exports geometry from the Revit 2025 family and template', async () => {

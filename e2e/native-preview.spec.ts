@@ -45,8 +45,9 @@ test('opens a Revit project as 3D geometry and falls back for a drawing', async 
   await page.getByTestId('open-samples').click()
   await page.getByTestId('sample-lego-slddrw').click()
   await expect(page.getByTestId('file-name')).toContainText('lego_brick.slddrw')
-  await expect(page.getByTestId('native-preview')).toBeVisible()
-  await expect(page.getByTestId('preview-banner')).toContainText('工程图')
+  await expect(page.getByTestId('native-drawing')).toBeVisible()
+  await expect(page.getByTestId('drawing-banner')).toContainText('工程图')
+  await expect(page.getByTestId('drawing2d-canvas')).toBeVisible()
 
   await page.getByTestId('file-input').setInputFiles({
     name: 'notes.txt',

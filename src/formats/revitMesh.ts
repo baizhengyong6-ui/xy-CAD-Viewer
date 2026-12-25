@@ -1,14 +1,17 @@
 import init, {
+  buildSceneGraph,
   fileMetadata,
   modelToGlb,
   openRvtBytesWithDiagnosticsMode,
 } from '../../vendor/rvt-rs/pkg/rvt.js'
 import wasmUrl from '../../vendor/rvt-rs/pkg/rvt_bg.wasm?url'
+import { groupsFromRevit, parseGlbJson, type ModelGroup, type RevitSceneNode } from '../viewer/modelGroups'
 
 export interface RevitGeometryResult {
   glb: Uint8Array | null
   metadata: Array<{ key: string; value: string }>
   reason: string | null
+  groups: ModelGroup[]
 }
 
 let ready: Promise<unknown> | null = null
@@ -37,12 +40,19 @@ export async function parseRevitGeometry(
     const opened = openRvtBytesWithDiagnosticsMode(bytes, 'scaffold')
     const glb = modelToGlb(opened.model)
     if (!glb || glb.byteLength < 20) {
-      return { glb: null, metadata, reason: 'empty-glb' }
+      return { glb: null, metadata, reason: 'empty-glb', groups: [] }
     }
-    return { glb, metadata, reason: null }
+    let scene: RevitSceneNode | null = null
+    try {
+      scene = buildSceneGraph(opened.model) as RevitSceneNode
+    } catch {
+      scene = null
+    }
+    const groups = groupsFromRevit(scene, parseGlbJson(glb)?.nodes ?? [])
+    return { glb, metadata, reason: null, groups }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    return { glb: null, metadata: [], reason: message }
+    return { glb: null, metadata: [], reason: message, groups: [] }
   }
 }
 

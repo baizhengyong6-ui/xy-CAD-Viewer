@@ -1,0 +1,20 @@
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+import { drawingBounds, parseSolidWorksDrawing } from '../src/formats/solidworksDrawing'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+
+describe('drawing polyline cluster', () => {
+  it('keeps LEGO drawing edges inside the brick size', () => {
+    const drawing = parseSolidWorksDrawing(
+      new Uint8Array(readFileSync(resolve(root, 'public/samples/native/lego_brick.slddrw'))),
+    )
+    expect(drawing).not.toBeNull()
+    const bounds = drawingBounds(drawing!)
+    const size = bounds.max.map((value, index) => value - bounds.min[index])
+    expect(Math.max(...size)).toBeLessThan(0.08)
+    expect(drawing!.polylines.length).toBeGreaterThan(100)
+  })
+})

@@ -135,20 +135,20 @@ test('wheel zoom still works after a middle-drag pan', async ({ page }) => {
     .toBeGreaterThan(before + 5)
 })
 
-test('middle-drag pans a native preview image', async ({ page }) => {
+test('middle-drag pans a SolidWorks drawing sheet', async ({ page }) => {
   await page.goto('./')
   await page.getByTestId('open-samples').click()
   await page.getByTestId('sample-lego-slddrw').click()
-  await expect(page.getByTestId('native-preview')).toBeVisible()
-  const image = page.getByTestId('preview-image')
-  await expect(image).toHaveAttribute('style', /translate\(0px, 0px\)/)
-  const stage = await page.getByTestId('native-preview').boundingBox()
-  if (!stage) throw new Error('preview stage is missing')
+  await expect(page.getByTestId('native-drawing')).toBeVisible()
+  const canvas = page.getByTestId('drawing2d-canvas')
+  await expect(canvas).toHaveAttribute('data-offset', '0,0')
+  const stage = await page.getByTestId('native-drawing').boundingBox()
+  if (!stage) throw new Error('drawing stage is missing')
   const x = stage.x + stage.width / 2
   const y = stage.y + stage.height / 2
   await page.mouse.move(x, y)
   await page.mouse.down({ button: 'middle' })
   await page.mouse.move(x + 60, y + 30, { steps: 6 })
   await page.mouse.up({ button: 'middle' })
-  await expect(image).toHaveAttribute('style', /translate\(60px, 30px\)/)
+  await expect(canvas).toHaveAttribute('data-offset', '60,30')
 })

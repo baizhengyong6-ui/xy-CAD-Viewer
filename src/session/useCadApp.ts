@@ -40,10 +40,22 @@ import { createDefaultDwgParser } from '../dwg/active'
 import { fileKind } from '../formats/extensions'
 import { inspectNativeFile, NativePreviewError } from '../formats/preview'
 import { parseSolidWorksMesh } from '../formats/solidworksMesh'
+import type { SolidWorksDrawing } from '../formats/solidworksDrawing'
+import { Drawing2dViewer } from '../viewer/drawing2d'
 import { glbTriangleCount, parseRevitGeometry } from '../formats/revitMesh'
 import type { TriangleMesh } from '../formats/mesh'
 import { Model3dViewer } from '../viewer/model3d'
+import { groupsFromParts, type ModelGroup } from '../viewer/modelGroups'
+import {
+  collectPdfPaths,
+  renderVectorPdf,
+  type PdfExportOptions,
+  type PdfPaper,
+  type PdfScaleMode,
+} from '../viewer/pdfVector'
+import type { StandardViewId, UpAxis } from '../viewer/standardViews'
 import { angle3, distance3, formatPoint3, polygonArea3, type Point3 } from '../measure/mesh'
+import { distance3 as snapDistance3 } from '../measure/snap3d'
 import { i18n } from '../i18n'
 import { installMiddlePanGuard, keepMiddleButtonPan } from '../input/middlePan'
 import { buildMeasurementCsv, measurementCsvFilename, measurementUnitLabel } from '../measure/csv'
@@ -66,7 +78,7 @@ import {
   type RecentFile,
 } from '../storage/recent'
 import { planRecentOpen } from '../storage/recentOpen'
-import { capturePlotRegion, captureView, dataUrlToBytes, downloadDataUrl, downloadPdf, renderPdfBytes, type ExportLabel } from '../viewer/exportImage'
+import { capturePlotRegion, captureView, dataUrlToBytes, downloadDataUrl, renderPdfBytes, type ExportLabel } from '../viewer/exportImage'
 import { plotBoxFromUnknown, plotBoxIsUsable } from '../viewer/exportRegion'
 import { describeEntity, type PropertyRow } from '../viewer/properties'
 import { installBridge } from '../shell/bridge'
@@ -166,6 +178,17 @@ export interface ModelView {
   banner: string
   metadata: PropertyRow[]
   triangles: number
+  groups: ModelGroup[]
+  canSplitParts: boolean
+  partNote: string
+  wireframe: boolean
+  sectionOn: boolean
+  sectionAxis: 'x' | 'y' | 'z'
+  sectionT: number
+  cubeCss: string
+  areaPointCount: number
+  hiddenGroups: string[]
+  isolatedGroup: string | null
 }
 
 interface PreviewSession {
@@ -187,6 +210,21 @@ interface ModelSession {
   mesh: TriangleMesh | null
   glb: Uint8Array | null
   measurements: MeasureRow[]
+  groups: ModelGroup[]
+  canSplitParts: boolean
+  upAxis: UpAxis
+  hiddenGroups: string[]
+  isolatedGroup: string | null
+  groupSnapshot: { hidden: string[]; isolated: string | null } | null
+  parts: Array<{ id: string; name: string; mesh: TriangleMesh }>
+}
+
+interface DrawingSession {
+  id: string
+  name: string
+  banner: string
+  metadata: PropertyRow[]
+  drawing: SolidWorksDrawing
 }
 
 function translate(key: string, params?: Record<string, unknown>): string {
@@ -283,6 +321,11 @@ export function useCadApp() {
     cursor: null as Point2 | null,
     copiedId: '',
     pdfSelecting: false,
+    showModelGroupMenu: false,
+    modelGroupQuery: '',
+    drawing: null as { banner: string; metadata: PropertyRow[] } | null,
+    pdfPaper: 'a4' as PdfPaper,
+    pdfScale: 'fit' as PdfScaleMode,
   })
 
   let toolToken = 0
@@ -298,9 +341,14 @@ export function useCadApp() {
   const previewOrder: string[] = []
   const modelSessions = new Map<string, ModelSession>()
   const modelOrder: string[] = []
+  const drawingSessions = new Map<string, DrawingSession>()
+  const drawingOrder: string[] = []
   let modelViewer: Model3dViewer | null = null
   let modelHost: HTMLElement | null = null
+  let drawingViewer: Drawing2dViewer | null = null
+  let drawingHost: HTMLElement | null = null
   let modelPickWait: ((point: Point3 | null) => void) | null = null
+  let modelAreaFinish: (() => void) | null = null
   const modelHostWaiters: Array<() => void> = []
 
   function mobileTabs(): boolean {
@@ -335,6 +383,7 @@ export function useCadApp() {
 
   function applySnap(save: boolean): void {
     AcApSettingManager.instance.set('osnapModes', snapMask(currentSnap(), state.snapSuspended), { persist: false })
+    applyModelSnap()
     if (!save || typeof localStorage === 'undefined') return
     localStorage.setItem(SNAP_STORAGE_KEY, JSON.stringify(currentSnap()))
   }
@@ -514,8 +563,43 @@ export function useCadApp() {
       .map((session) => ({ id: session.id, name: session.name }))
   }
 
+  function drawingTabs(): TabModel[] {
+    return drawingOrder
+      .map((id) => drawingSessions.get(id))
+      .filter((session): session is DrawingSession => Boolean(session))
+      .map((session) => ({ id: session.id, name: session.name }))
+  }
+
+  function disposeDrawingViewer(): void {
+    drawingViewer?.dispose()
+    drawingViewer = null
+  }
+
+  function showDrawing(session: DrawingSession): void {
+    cancelTool()
+    disposeModelViewer()
+    state.preview = null
+    state.model = null
+    state.drawing = { banner: session.banner, metadata: session.metadata }
+    state.fileName = session.name
+    state.activeTabId = session.id
+    state.hasDrawing = false
+    state.viewReady = true
+    state.layouts = []
+    state.activeLayoutId = ''
+    state.properties = session.metadata
+    state.selectionCount = 0
+    state.measurements = []
+    state.layers = []
+    unbindLayers()
+    rebuildTabs()
+    if (!drawingHost) return
+    if (!drawingViewer) drawingViewer = new Drawing2dViewer(drawingHost)
+    drawingViewer.show(session.drawing)
+  }
+
   function openTabCount(): number {
-    return openDocuments().length + previewSessions.size + modelSessions.size
+    return openDocuments().length + previewSessions.size + modelSessions.size + drawingSessions.size
   }
 
   function disposeModelViewer(): void {
@@ -538,12 +622,27 @@ export function useCadApp() {
 
   async function showModel(session: ModelSession): Promise<void> {
     cancelTool()
+    disposeDrawingViewer()
     state.preview = null
+    state.drawing = null
     state.model = {
       banner: session.banner,
       metadata: session.metadata,
       triangles: session.triangles,
+      groups: session.groups,
+      canSplitParts: session.canSplitParts,
+      partNote: session.canSplitParts ? translate('model.partSplitNote') : translate('model.noPartSplit'),
+      wireframe: false,
+      sectionOn: false,
+      sectionAxis: session.upAxis === 'z' ? 'z' : 'y',
+      sectionT: 0.5,
+      cubeCss: '',
+      areaPointCount: 0,
+      hiddenGroups: [...session.hiddenGroups],
+      isolatedGroup: session.isolatedGroup,
     }
+    state.showModelGroupMenu = false
+    state.modelGroupQuery = ''
     state.fileName = session.name
     state.activeTabId = session.id
     state.hasDrawing = false
@@ -559,17 +658,33 @@ export function useCadApp() {
     await Promise.resolve()
     const viewer = await ensureModelViewer()
     if (!viewer) return
-    if (session.mesh) viewer.showMesh(session.mesh)
-    else if (session.glb) session.triangles = await viewer.showGlb(session.glb)
+    viewer.setUpAxis(session.upAxis)
+    viewer.setSnapOptions({
+      enabled: state.snapEnabled && !state.snapSuspended,
+      vertices: state.snapKinds.endpoint,
+      edges: state.snapKinds.nearest || state.snapKinds.midpoint,
+    })
+    if (session.parts.length > 0) viewer.showMeshParts(session.parts, session.groups)
+    else if (session.mesh) viewer.showMesh(session.mesh)
+    else if (session.glb) session.triangles = await viewer.showGlb(session.glb, session.groups)
+    viewer.setGroups(session.groups)
+    viewer.setHiddenGroups(session.hiddenGroups, session.isolatedGroup)
+    viewer.setWireframe(false)
+    viewer.setSection(false)
     viewer.fit()
     state.viewReady = true
-    if (state.model) state.model.triangles = session.triangles
+    if (state.model) {
+      state.model.triangles = session.triangles
+      state.model.cubeCss = viewer.viewCubeCss()
+    }
   }
 
   function showPreview(session: PreviewSession): void {
     cancelTool()
     disposeModelViewer()
+    disposeDrawingViewer()
     state.model = null
+    state.drawing = null
     state.preview = {
       url: session.url,
       mime: session.mime,
@@ -596,6 +711,7 @@ export function useCadApp() {
     state.tabs = [
       ...docs.map((doc) => ({ id: tabIdFor(doc), name: doc.fileName })),
       ...modelTabs(),
+      ...drawingTabs(),
       ...previewTabs(),
     ]
   }
@@ -609,6 +725,13 @@ export function useCadApp() {
         return
       }
     }
+    if (drawingSessions.has(state.activeTabId)) {
+      const session = drawingSessions.get(state.activeTabId)
+      if (session) {
+        showDrawing(session)
+        return
+      }
+    }
     if (state.preview && previewSessions.has(state.activeTabId)) {
       const session = previewSessions.get(state.activeTabId)
       if (session) {
@@ -617,8 +740,10 @@ export function useCadApp() {
       }
     }
     disposeModelViewer()
+    disposeDrawingViewer()
     state.model = null
     state.preview = null
+    state.drawing = null
     let currentName = ''
     let currentId = ''
     try {
@@ -846,10 +971,32 @@ export function useCadApp() {
       })
 
       const geometry = await readNativeGeometry(name, data, inspected.kind)
+      if (geometry.drawing) {
+        metadata.push({
+          key: 'geometry',
+          value: translate('drawing.edges', { count: geometry.drawing.polylines.length }),
+        })
+        const session: DrawingSession = {
+          id: `drawing-${tabSequence}`,
+          name,
+          banner: translate('drawing.banner'),
+          metadata,
+          drawing: geometry.drawing,
+        }
+        tabSequence += 1
+        drawingSessions.set(session.id, session)
+        drawingOrder.push(session.id)
+        showDrawing(session)
+        if (remember) await rememberOpened(name, data.byteLength, cloneDrawingBytes(data), path)
+        return true
+      }
       if (geometry.mesh || geometry.glb) {
         const triangles = geometry.mesh?.triangleCount ?? (geometry.glb ? glbTriangleCount(geometry.glb) : 0)
         if (triangles > 0) {
           metadata.push({ key: 'geometry', value: translate('model.triangles', { count: triangles }) })
+          const visibleParts = geometry.parts
+            .filter((part) => part.mesh)
+            .map((part) => ({ id: part.id, name: part.name, mesh: part.mesh! }))
           const session: ModelSession = {
             id: `model-${tabSequence}`,
             name,
@@ -859,6 +1006,13 @@ export function useCadApp() {
             mesh: geometry.mesh,
             glb: geometry.glb,
             measurements: [],
+            groups: geometry.groups,
+            canSplitParts: geometry.canSplitParts,
+            upAxis: geometry.upAxis,
+            hiddenGroups: [],
+            isolatedGroup: null,
+            groupSnapshot: null,
+            parts: visibleParts,
           }
           tabSequence += 1
           modelSessions.set(session.id, session)
@@ -913,25 +1067,88 @@ export function useCadApp() {
     name: string,
     data: ArrayBuffer,
     kind: 'solidworks' | 'revit',
-  ): Promise<{ mesh: TriangleMesh | null; glb: Uint8Array | null; reason: string | null }> {
+  ): Promise<{
+    mesh: TriangleMesh | null
+    glb: Uint8Array | null
+    reason: string | null
+    groups: ModelGroup[]
+    canSplitParts: boolean
+    upAxis: UpAxis
+    parts: Array<{ id: string; name: string; mesh: TriangleMesh | null; missing: boolean }>
+    drawing: SolidWorksDrawing | null
+  }> {
     if (kind === 'solidworks') {
       const parsed = parseSolidWorksMesh(name, data)
-      if (parsed.mesh) return { mesh: parsed.mesh, glb: null, reason: null }
-      if (parsed.reason === 'drawing') return { mesh: null, glb: null, reason: translate('preview.reasonDrawing') }
+      if (parsed.drawing) {
+        return {
+          mesh: null,
+          glb: null,
+          reason: null,
+          groups: [],
+          canSplitParts: false,
+          upAxis: 'y',
+          parts: [],
+          drawing: parsed.drawing,
+        }
+      }
+      if (parsed.mesh) {
+        const groups = parsed.hasPartIdentity ? groupsFromParts(parsed.parts) : []
+        return {
+          mesh: parsed.mesh,
+          glb: null,
+          reason: null,
+          groups,
+          canSplitParts: parsed.hasPartIdentity,
+          upAxis: 'y',
+          parts: parsed.parts,
+          drawing: null,
+        }
+      }
+      if (parsed.reason === 'drawing') {
+        return {
+          mesh: null,
+          glb: null,
+          reason: translate('preview.reasonDrawing'),
+          groups: [],
+          canSplitParts: false,
+          upAxis: 'y',
+          parts: [],
+          drawing: null,
+        }
+      }
       return {
         mesh: null,
         glb: null,
         reason: translate('preview.reasonSolidWorks', { detail: parsed.reason ?? '' }),
+        groups: [],
+        canSplitParts: false,
+        upAxis: 'y',
+        parts: [],
+        drawing: null,
       }
     }
     const parsed = await parseRevitGeometry(data)
     if (parsed.glb && glbTriangleCount(parsed.glb) > 0) {
-      return { mesh: null, glb: parsed.glb, reason: null }
+      return {
+        mesh: null,
+        glb: parsed.glb,
+        reason: null,
+        groups: parsed.groups,
+        canSplitParts: parsed.groups.length > 0,
+        upAxis: 'z',
+        parts: [],
+        drawing: null,
+      }
     }
     return {
       mesh: null,
       glb: null,
       reason: translate('preview.reasonRevit', { detail: parsed.reason ?? translate('preview.reasonNoMesh') }),
+      groups: [],
+      canSplitParts: false,
+      upAxis: 'z',
+      parts: [],
+      drawing: null,
     }
   }
 
@@ -965,6 +1182,12 @@ export function useCadApp() {
       await showModel(model)
       return
     }
+    const drawing = drawingSessions.get(id)
+    if (drawing) {
+      state.showLayerMenu = false
+      showDrawing(drawing)
+      return
+    }
     const preview = previewSessions.get(id)
     if (preview) {
       state.showLayerMenu = false
@@ -976,8 +1199,10 @@ export function useCadApp() {
     cancelTool()
     state.showLayerMenu = false
     disposeModelViewer()
+    disposeDrawingViewer()
     state.model = null
     state.preview = null
+    state.drawing = null
     const ok = await AcApDocManager.instance.activateDocument(doc)
     if (!ok) return
     syncDocumentUi()
@@ -1000,6 +1225,34 @@ export function useCadApp() {
         const nextPreview = previewOrder[0]
         const cad = openDocuments()[0]
         if (nextModel && modelSessions.get(nextModel)) await showModel(modelSessions.get(nextModel)!)
+        else if (nextPreview && previewSessions.get(nextPreview)) showPreview(previewSessions.get(nextPreview)!)
+        else if (cad) await activateTab(tabIdFor(cad))
+        else {
+          state.fileName = ''
+          state.activeTabId = ''
+          state.viewReady = false
+          rebuildTabs()
+        }
+      } else {
+        rebuildTabs()
+      }
+      return
+    }
+    const drawing = drawingSessions.get(id)
+    if (drawing) {
+      state.showLayerMenu = false
+      drawingSessions.delete(id)
+      const index = drawingOrder.indexOf(id)
+      if (index >= 0) drawingOrder.splice(index, 1)
+      if (state.activeTabId === id) {
+        disposeDrawingViewer()
+        state.drawing = null
+        const nextDrawing = drawingOrder[Math.min(Math.max(index, 0), drawingOrder.length - 1)]
+        const nextModel = modelOrder[0]
+        const nextPreview = previewOrder[0]
+        const cad = openDocuments()[0]
+        if (nextDrawing && drawingSessions.get(nextDrawing)) showDrawing(drawingSessions.get(nextDrawing)!)
+        else if (nextModel && modelSessions.get(nextModel)) await showModel(modelSessions.get(nextModel)!)
         else if (nextPreview && previewSessions.get(nextPreview)) showPreview(previewSessions.get(nextPreview)!)
         else if (cad) await activateTab(tabIdFor(cad))
         else {
@@ -1099,18 +1352,24 @@ export function useCadApp() {
 
   function cancelTool(): void {
     state.pdfSelecting = false
-    if (!state.hasDrawing) return
     toolToken += 1
+    modelPickWait?.(null)
+    modelPickWait = null
+    modelAreaFinish = null
+    modelViewer?.setPickHandler(null)
+    modelViewer?.clearMeasureMarks()
+    if (state.model) {
+      state.tool = 'select'
+      if (state.model) state.model.areaPointCount = 0
+      return
+    }
+    if (!state.hasDrawing) return
     try {
       AcApDocManager.instance.editor.cancelActiveInput()
     } catch {
       // The viewer is not mounted yet.
     }
     setNavigation('select')
-    modelPickWait?.(null)
-    modelPickWait = null
-    modelViewer?.setPickHandler(null)
-    modelViewer?.clearMeasureMarks()
   }
 
   async function runTool(tool: ToolId): Promise<void> {
@@ -1163,19 +1422,15 @@ export function useCadApp() {
     if (!session || !modelViewer) return
     const token = ++toolToken
     state.tool = tool
-    const needed = tool === 'point' ? 1 : tool === 'distance' ? 2 : 3
+    applyModelSnap()
     while (toolToken === token && state.tool === tool) {
-      const points: Point3[] = []
-      for (let i = 0; i < needed; i += 1) {
-        const point = await waitModelPick()
-        if (!point || toolToken !== token) return
-        if (i === 0) modelViewer.clearMeasureMarks()
-        points.push(point)
-        modelViewer.setMeasureMarks(points)
-      }
-      if (points.length < needed) break
+      const points = tool === 'area' ? await collectModelArea(token) : await collectModelPoints(tool, token)
+      if (!points || toolToken !== token) return
+      if (tool === 'area' && points.length < 3) continue
       session.measurements.push(modelMeasureRow(tool, points, session.measurements.length + 1))
       refreshMeasurements()
+      modelViewer.clearMeasureMarks()
+      if (state.model) state.model.areaPointCount = 0
     }
     if (toolToken === token) {
       state.tool = 'select'
@@ -1183,15 +1438,82 @@ export function useCadApp() {
     }
   }
 
-  function waitModelPick(): Promise<Point3 | null> {
+  async function collectModelPoints(tool: ToolId, token: number): Promise<Point3[] | null> {
+    const needed = tool === 'point' ? 1 : tool === 'distance' ? 2 : 3
+    const points: Point3[] = []
+    for (let i = 0; i < needed; i += 1) {
+      const point = await waitModelPick()
+      if (!point || toolToken !== token) return null
+      if (i === 0) modelViewer?.clearMeasureMarks()
+      points.push(point)
+      modelViewer?.setMeasureMarks(points)
+    }
+    return points
+  }
+
+  async function collectModelArea(token: number): Promise<Point3[] | null> {
+    const points: Point3[] = []
+    if (state.model) state.model.areaPointCount = 0
+    modelViewer?.clearMeasureMarks()
+    while (toolToken === token) {
+      const point = await waitModelPick(true)
+      if (toolToken !== token) return null
+      if (!point) {
+        if (points.length >= 3) return points
+        continue
+      }
+      if (points.length >= 3 && snapDistance3(point, points[0]) <= closeAreaTolerance()) {
+        return points
+      }
+      if (points.length === 0) modelViewer?.clearMeasureMarks()
+      points.push(point)
+      if (state.model) state.model.areaPointCount = points.length
+      modelViewer?.setMeasureMarks(points, points.length >= 3)
+    }
+    return null
+  }
+
+  function closeAreaTolerance(): number {
+    const vertex = modelViewer?.sampleSnapVertex()
+    if (!vertex) return 0.002
+    return Math.max(0.002, Math.hypot(vertex.x, vertex.y, vertex.z) * 0.01)
+  }
+
+  function waitModelPick(allowFinish = false): Promise<Point3 | null> {
     return new Promise((resolve) => {
       modelPickWait = resolve
+      modelAreaFinish = allowFinish
+        ? () => {
+            modelPickWait = null
+            modelAreaFinish = null
+            modelViewer?.setPickHandler(null)
+            resolve(null)
+          }
+        : null
       modelViewer?.setPickHandler((point) => {
         modelPickWait = null
+        modelAreaFinish = null
         modelViewer?.setPickHandler(null)
         resolve(point)
       })
     })
+  }
+
+  function applyModelSnap(): void {
+    modelViewer?.setSnapOptions({
+      enabled: state.snapEnabled && !state.snapSuspended,
+      vertices: state.snapKinds.endpoint,
+      edges: state.snapKinds.nearest || state.snapKinds.midpoint,
+    })
+  }
+
+  function currentModelSession(): ModelSession | null {
+    return modelSessions.get(state.activeTabId) ?? null
+  }
+
+  function syncModelViewFlags(): void {
+    if (!state.model || !modelViewer) return
+    state.model.cubeCss = modelViewer.viewCubeCss()
   }
 
   function modelMeasureRow(tool: ToolId, points: Point3[], index: number): MeasureRow {
@@ -1336,6 +1658,8 @@ export function useCadApp() {
     installBridge({
       openCadFile: (name, data, path) => openBuffer(name, data, true, path),
       worldToClient,
+      modelToClient: (x: number, y: number, z: number) => modelViewer?.worldToClient({ x, y, z }) ?? null,
+      modelSampleVertex: () => modelViewer?.sampleSnapVertex() ?? null,
       measurementDrawStyle: () => {
         const style = getActiveAnnotationStyle()
         return {
@@ -1468,12 +1792,56 @@ export function useCadApp() {
     }
   }
 
-  async function exportPdf(): Promise<void> {
+  function pdfOptions(): PdfExportOptions {
+    return { paper: state.pdfPaper, scale: state.pdfScale }
+  }
+
+  async function savePdfBytes(bytes: Uint8Array, filename: string): Promise<void> {
+    if (isMobileShell()) await shareMobileFile('pdf', bytes, filename)
+    else if (isDesktopShell()) await saveExportFile('pdf', bytes, filename)
+    else {
+      const blob = new Blob([bytes.slice()], { type: 'application/pdf' })
+      const url = URL.createObjectURL(blob)
+      downloadDataUrl(url, filename)
+      URL.revokeObjectURL(url)
+    }
+  }
+
+  function currentLayoutEntities(): object[] {
+    const db = AcApDocManager.instance.curDocument.database
     const current = view()
-    if (state.preview || state.model) {
-      state.error = translate(state.model ? 'model.cannotPdf' : 'preview.cannotExport')
+    const btrId = current?.activeLayoutBtrId
+    const block =
+      (btrId ? db.tables.blockTable.getIdAt(btrId as never) : null) ?? db.tables.blockTable.modelSpace
+    return block.newIterator().toArray()
+  }
+
+  async function exportPdf(): Promise<void> {
+    if (state.preview) {
+      state.error = translate('preview.cannotExport')
       return
     }
+    if (state.drawing) {
+      const dataUrl = drawingViewer?.capturePng()
+      if (!dataUrl) {
+        state.error = translate('errors.export')
+        return
+      }
+      const stem = state.fileName.replace(/\.[^.]+$/, '')
+      await savePdfBytes(await renderPdfBytes(dataUrl), `${stem}.pdf`)
+      return
+    }
+    if (state.model) {
+      const dataUrl = modelViewer?.capturePng()
+      if (!dataUrl) {
+        state.error = translate('errors.export')
+        return
+      }
+      const stem = state.fileName.replace(/\.[^.]+$/, '')
+      await savePdfBytes(await renderPdfBytes(dataUrl), `${stem}.pdf`)
+      return
+    }
+    const current = view()
     if (!current || !state.hasDrawing) {
       state.error = translate('errors.empty')
       return
@@ -1495,15 +1863,14 @@ export function useCadApp() {
         state.error = translate('export.pdfTooSmall')
         return
       }
-      const latest = view()
-      if (!latest) throw new Error('missing view')
       const footer = translate('export.footer', { name: state.fileName })
-      const dataUrl = await capturePlotRegion(latest, box, exportLabels(), footer)
+      const paths = collectPdfPaths(currentLayoutEntities(), box)
       const stem = state.fileName.replace(/\.(dwg|dxf)$/i, '')
-      const bytes = await renderPdfBytes(dataUrl)
-      if (isMobileShell()) await shareMobileFile('pdf', bytes, `${stem}.pdf`)
-      else if (isDesktopShell()) await saveExportFile('pdf', bytes, `${stem}.pdf`)
-      else await downloadPdf(dataUrl, `${stem}.pdf`)
+      const bytes =
+        paths.length > 0
+          ? await renderVectorPdf(paths, box, pdfOptions(), drawingUnits(), footer)
+          : await renderPdfBytes(await capturePlotRegion(current, box, exportLabels(), footer))
+      await savePdfBytes(bytes, `${stem}.pdf`)
     } catch (error) {
       console.error(error)
       state.error = translate('errors.export')
@@ -1550,6 +1917,7 @@ export function useCadApp() {
     stopMiddlePan?.()
     unbindLayers()
     disposeModelViewer()
+    disposeDrawingViewer()
     for (const session of previewSessions.values()) {
       if (session.url) URL.revokeObjectURL(session.url)
     }
@@ -1641,14 +2009,108 @@ export function useCadApp() {
       const waiters = modelHostWaiters.splice(0)
       for (const waiter of waiters) waiter()
     },
+    attachDrawingHost(host: HTMLElement | null) {
+      drawingHost = host
+      if (host && state.drawing) {
+        const session = drawingSessions.get(state.activeTabId)
+        if (session) showDrawing(session)
+      }
+    },
+    setStandardView(view: StandardViewId) {
+      modelViewer?.setStandardView(view)
+      syncModelViewFlags()
+    },
+    refreshModelCube() {
+      syncModelViewFlags()
+    },
+    setModelWireframe(on: boolean) {
+      if (!state.model) return
+      state.model.wireframe = on
+      modelViewer?.setWireframe(on)
+    },
+    setModelSection(on: boolean, axis?: 'x' | 'y' | 'z', t?: number) {
+      if (!state.model) return
+      if (axis) state.model.sectionAxis = axis
+      if (typeof t === 'number') state.model.sectionT = t
+      state.model.sectionOn = on
+      modelViewer?.setSection(on, state.model.sectionAxis, state.model.sectionT)
+    },
+    finishModelArea() {
+      modelAreaFinish?.()
+    },
+    toggleModelGroup(id: string, on: boolean) {
+      const session = currentModelSession()
+      if (!session || !state.model) return
+      const hidden = new Set(session.hiddenGroups)
+      if (on) hidden.delete(id)
+      else hidden.add(id)
+      session.hiddenGroups = [...hidden]
+      session.isolatedGroup = null
+      if (state.model) {
+        state.model.hiddenGroups = [...session.hiddenGroups]
+        state.model.isolatedGroup = null
+      }
+      modelViewer?.setHiddenGroups(session.hiddenGroups, null)
+    },
+    isolateModelGroup(id: string) {
+      const session = currentModelSession()
+      if (!session || !state.model) return
+      if (!session.groups.some((group) => group.id === id)) return
+      session.groupSnapshot = { hidden: [...session.hiddenGroups], isolated: session.isolatedGroup }
+      session.isolatedGroup = id
+      if (state.model) state.model.isolatedGroup = id
+      modelViewer?.setHiddenGroups(session.hiddenGroups, id)
+    },
+    restoreModelGroups() {
+      const session = currentModelSession()
+      if (!session || !state.model) return
+      if (session.groupSnapshot) {
+        session.hiddenGroups = [...session.groupSnapshot.hidden]
+        session.isolatedGroup = session.groupSnapshot.isolated
+        session.groupSnapshot = null
+      } else {
+        session.hiddenGroups = []
+        session.isolatedGroup = null
+      }
+      if (state.model) {
+        state.model.hiddenGroups = [...session.hiddenGroups]
+        state.model.isolatedGroup = session.isolatedGroup
+      }
+      modelViewer?.setHiddenGroups(session.hiddenGroups, session.isolatedGroup)
+    },
+    showAllModelGroups() {
+      const session = currentModelSession()
+      if (!session || !state.model) return
+      session.hiddenGroups = []
+      session.isolatedGroup = null
+      session.groupSnapshot = null
+      state.model.hiddenGroups = []
+      state.model.isolatedGroup = null
+      modelViewer?.setHiddenGroups([], null)
+    },
+    modelGroupOn(id: string) {
+      const model = state.model
+      if (!model) return true
+      if (model.isolatedGroup) return model.isolatedGroup === id
+      return !model.hiddenGroups.includes(id)
+    },
     zoomExtents() {
+      if (state.drawing) {
+        drawingViewer?.fit()
+        return
+      }
       if (state.model) {
         modelViewer?.fit()
+        syncModelViewFlags()
         return
       }
       view()?.zoomToFitDrawing()
     },
     zoomBy(factor: number) {
+      if (state.drawing) {
+        drawingViewer?.zoomBy(factor)
+        return
+      }
       if (state.model) {
         modelViewer?.zoomBy(factor)
         return
@@ -1721,6 +2183,12 @@ export function useCadApp() {
     setViewerLocale(locale: 'zh-CN' | 'en') {
       i18n.global.locale.value = locale
       AcApI18n.setCurrentLocale(locale === 'en' ? 'en' : 'zh')
+    },
+    setPdfPaper(paper: PdfPaper) {
+      state.pdfPaper = paper
+    },
+    setPdfScale(scale: PdfScaleMode) {
+      state.pdfScale = scale
     },
     exportPng,
     exportPdf,
