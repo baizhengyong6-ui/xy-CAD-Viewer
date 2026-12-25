@@ -85,6 +85,7 @@ import {
   restoreVisibility,
   type LayerVisibilityMap,
 } from './layers'
+import { isMeasureTool, shouldContinueMeasure, type MeasureToolId } from './measureTool'
 import {
   canOpenAnotherTab,
   findTabByName,
@@ -465,6 +466,7 @@ export function useCadApp() {
   }
 
   function showPreview(session: PreviewSession): void {
+    cancelTool()
     state.preview = {
       url: session.url,
       mime: session.mime,
@@ -639,6 +641,7 @@ export function useCadApp() {
     if (kind === 'solidworks' || kind === 'revit') {
       return openPreview(name, data, remember, path)
     }
+    cancelTool()
     const size = data.byteLength
     const cacheCopy = remember ? cloneDrawingBytes(data) : null
     state.opening = true
@@ -691,6 +694,7 @@ export function useCadApp() {
     remember: boolean,
     path?: string,
   ): Promise<boolean> {
+    cancelTool()
     state.opening = true
     state.progress = 0
     state.error = ''
@@ -774,7 +778,7 @@ export function useCadApp() {
     }
     const doc = documentForTab(id)
     if (!doc) return
-    if (state.pdfSelecting) cancelTool()
+    cancelTool()
     state.showLayerMenu = false
     state.preview = null
     const ok = await AcApDocManager.instance.activateDocument(doc)
@@ -812,6 +816,7 @@ export function useCadApp() {
     }
     const doc = documentForTab(id)
     if (!doc) return
+    if (state.activeTabId === id) cancelTool()
     state.showLayerMenu = false
     await AcApDocManager.instance.closeDocument(doc)
     syncDocumentUi()
@@ -847,7 +852,13 @@ export function useCadApp() {
 
   function setNavigation(tool: 'select' | 'pan'): void {
     const current = view()
-    if (current) current.mode = tool === 'pan' ? AcEdViewMode.PAN : AcEdViewMode.SELECTION
+    if (current) {
+      try {
+        current.mode = tool === 'pan' ? AcEdViewMode.PAN : AcEdViewMode.SELECTION
+      } catch {
+        // The view can be mid-teardown when a measure command ends.
+      }
+    }
     keepMiddleButtonPan(current)
     state.tool = tool
   }
@@ -863,6 +874,7 @@ export function useCadApp() {
   function cancelTool(): void {
     state.pdfSelecting = false
     if (!state.hasDrawing) return
+    toolToken += 1
     try {
       AcApDocManager.instance.editor.cancelActiveInput()
     } catch {
@@ -890,9 +902,34 @@ export function useCadApp() {
       setNavigation('select')
       return
     }
+    if (isMeasureTool(tool) && state.tool === tool) {
+      cancelTool()
+      return
+    }
     state.tool = tool
+    await runMeasureTool(tool, token)
+  }
+
+  async function runMeasureTool(tool: MeasureToolId, token: number): Promise<void> {
     try {
-      await AcApDocManager.instance.executeCommandString(COMMANDS[tool])
+      while (toolToken === token && state.tool === tool) {
+        refreshMeasurements()
+        const previousCount = state.measurements.length
+        await AcApDocManager.instance.executeCommandString(COMMANDS[tool])
+        refreshMeasurements()
+        if (
+          !shouldContinueMeasure({
+            token,
+            activeToken: toolToken,
+            tool,
+            activeTool: state.tool,
+            previousCount,
+            nextCount: state.measurements.length,
+          })
+        ) {
+          break
+        }
+      }
     } catch (error) {
       console.error(error)
     } finally {

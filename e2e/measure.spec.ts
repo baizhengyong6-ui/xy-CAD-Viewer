@@ -28,16 +28,20 @@ async function openMeasureFixture(page: Page): Promise<void> {
     .toBe(true)
 }
 
+async function clickWorld(page: Page, x: number, y: number): Promise<void> {
+  const point = await page.evaluate(
+    ([wx, wy]) => window.lantu.worldToClient(wx, wy),
+    [x, y] as const,
+  )
+  if (!point) throw new Error(`world point ${x},${y} is not on screen`)
+  await page.mouse.click(point.x, point.y)
+}
+
 async function measureHundred(page: Page): Promise<void> {
   await openMeasureFixture(page)
   await page.getByTestId('tool-distance').click()
-  const points = await page.evaluate(() => ({
-    start: window.lantu.worldToClient(0, 0),
-    end: window.lantu.worldToClient(100, 0),
-  }))
-  if (!points.start || !points.end) throw new Error('measurement points are not on screen')
-  await page.mouse.click(points.start.x, points.start.y)
-  await page.mouse.click(points.end.x, points.end.y)
+  await clickWorld(page, 0, 0)
+  await clickWorld(page, 100, 0)
   await expect(page.getByTestId('measure-list')).toContainText(/100(\.0+)?/)
 }
 
@@ -56,6 +60,8 @@ test('queries a snapped point coordinate and keeps it when the scale changes', a
   const list = page.getByTestId('measure-list')
   await expect(list).toContainText('坐标')
   await expect(list).toContainText('0.00, 0.00 mm')
+  await expect(page.getByTestId('tool-point')).toHaveClass(/on/)
+  await expect(page.getByText('指定点').first()).toBeVisible()
 
   await page.getByRole('button', { name: '1:100' }).click()
   await expect(list).toContainText('0.00, 0.00 mm')
@@ -110,4 +116,73 @@ test('exports the measurement list as a CSV download', async ({ page }) => {
   expect(withoutBreaks.includes('\n')).toBe(false)
   expect(withoutBreaks.includes('\r')).toBe(false)
   expect(text.endsWith('\r\n')).toBe(true)
+})
+
+test('keeps each measure tool active after one annotation until the user leaves', async ({ page }) => {
+  await openMeasureFixture(page)
+  const list = page.getByTestId('measure-list')
+
+  await page.getByTestId('tool-distance').click()
+  await clickWorld(page, 0, 0)
+  await clickWorld(page, 100, 0)
+  await expect(list.locator('li')).toHaveCount(1)
+  await expect(page.getByTestId('tool-distance')).toHaveClass(/on/)
+  await expect(page.getByText('指定第一个点').first()).toBeVisible()
+  await clickWorld(page, 100, 0)
+  await clickWorld(page, 100, 50)
+  await expect(list.locator('li')).toHaveCount(2)
+  await expect(list).toContainText(/50(\.0+)?/)
+  await expect(page.getByTestId('tool-distance')).toHaveClass(/on/)
+
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('tool-distance')).not.toHaveClass(/on/)
+  await expect(list.locator('li')).toHaveCount(2)
+
+  await page.getByTestId('tool-distance').click()
+  await expect(page.getByTestId('tool-distance')).toHaveClass(/on/)
+  await page.getByTestId('tool-distance').click()
+  await expect(page.getByTestId('tool-distance')).not.toHaveClass(/on/)
+  await expect(list.locator('li')).toHaveCount(2)
+
+  await page.getByTestId('tool-angle').click()
+  await clickWorld(page, 100, 0)
+  await clickWorld(page, 0, 0)
+  await clickWorld(page, 100, 50)
+  await expect(list).toContainText('角度')
+  await expect(list).toContainText(/90/)
+  await expect(page.getByTestId('tool-angle')).toHaveClass(/on/)
+  await expect(page.getByText('指定顶点').first()).toBeVisible()
+  await page.getByTestId('tool-area').click()
+  await expect(page.getByTestId('tool-angle')).not.toHaveClass(/on/)
+  await expect(page.getByTestId('tool-area')).toHaveClass(/on/)
+  await expect(list.locator('li')).toHaveCount(3)
+
+  await clickWorld(page, 0, 0)
+  await clickWorld(page, 100, 0)
+  await clickWorld(page, 100, 50)
+  await page.keyboard.press('Enter')
+  await expect(list).toContainText('面积')
+  await expect(page.getByTestId('tool-area')).toHaveClass(/on/)
+  await expect(page.getByText('指定第一个点').first()).toBeVisible()
+  await expect(list.locator('li')).toHaveCount(4)
+
+  await page.getByTestId('tool-arc').click()
+  await expect(page.getByTestId('tool-area')).not.toHaveClass(/on/)
+  await clickWorld(page, 32, 20)
+  await clickWorld(page, 20, 32)
+  await expect(list).toContainText('弧长')
+  await expect(page.getByTestId('tool-arc')).toHaveClass(/on/)
+  await expect(list.locator('li')).toHaveCount(5)
+
+  await page.getByTestId('tool-point').click()
+  await expect(page.getByTestId('tool-arc')).not.toHaveClass(/on/)
+  await clickWorld(page, 0, 0)
+  await expect(list.locator('li')).toHaveCount(6)
+  await expect(page.getByTestId('tool-point')).toHaveClass(/on/)
+  await clickWorld(page, 100, 0)
+  await expect(list.locator('li')).toHaveCount(7)
+  await expect(list).toContainText('100.00, 0.00 mm')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('tool-point')).not.toHaveClass(/on/)
+  await expect(list.locator('li')).toHaveCount(7)
 })
