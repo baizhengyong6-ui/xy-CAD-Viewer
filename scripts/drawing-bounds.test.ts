@@ -19,6 +19,17 @@ describe('drawing polyline cluster', () => {
     expect(drawing!.sheet?.views.every((view) => view.lines.length > 10)).toBe(true)
     expect(drawing!.sheet?.views.some((view) => view.label === '侧视' && view.lines.length > 20)).toBe(true)
     expect(drawing!.sheet?.border.length ?? 0).toBeGreaterThan(20)
-    expect(drawing!.sheet?.dimensions.some((item) => item.text === '3.175' || item.text === '2.00')).toBe(true)
+    expect(drawing!.sheet?.dimensions.some((item) => item.text === '2.00' || item.text === '16.00')).toBe(true)
+    const top = drawing!.sheet?.views.find((view) => view.label === '上视')
+    const section = drawing!.sheet?.views.find((view) => view.label === '剖视')
+    const bottom = drawing!.sheet?.views.find((view) => view.label === '下视')
+    const span = (view: { lines: Array<{ x1: number; y1: number; x2: number; y2: number }> } | undefined) => {
+      const xs = view?.lines.flatMap((line) => [line.x1, line.x2]) ?? []
+      const ys = view?.lines.flatMap((line) => [line.y1, line.y2]) ?? []
+      return { x: Math.max(...xs) - Math.min(...xs), y: Math.max(...ys) - Math.min(...ys) }
+    }
+    expect(span(top).x).toBeGreaterThan(span(top).y)
+    expect(span(section).x).toBeGreaterThan(span(section).y)
+    expect(span(bottom).x).toBeGreaterThan(span(bottom).y)
   }, 15000)
 })
