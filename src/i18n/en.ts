@@ -163,7 +163,7 @@ export default {
     },
     hints: {
       select: 'Click an entity for properties. Scroll to zoom. Middle-drag, or use Pan, to move. Press ? for keyboard shortcuts.',
-      pan: 'Pan (P): drag with the left button. Press P or click Pan again to return to selection.',
+      pan: 'Pan (P): drag with the left button. Middle-drag always pans. Press P or click Pan again to return to selection.',
       distance: 'Distance (D): pick two points.',
       area: 'Area (A): pick polygon vertices. Close on the first point or press Enter.',
       angle: 'Angle (N): pick the vertex, then one point on each arm.',
