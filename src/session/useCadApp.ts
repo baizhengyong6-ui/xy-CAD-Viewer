@@ -43,7 +43,15 @@ import {
 } from '../measure/format'
 import { arcLengthFromPoints, distance, interiorAngle, polygonArea, unitSymbol, type Point2 } from '../measure/math'
 import { cadDataBaseUrl, publicUrl } from '../runtime/assets'
-import { forgetRecent, listRecent, loadRecent, rememberFile, type RecentFile } from '../storage/recent'
+import {
+  cloneDrawingBytes,
+  forgetRecent,
+  listRecent,
+  loadRecent,
+  rememberOpenedFile,
+  type RecentFile,
+} from '../storage/recent'
+import { planRecentOpen } from '../storage/recentOpen'
 import { captureView, dataUrlToBytes, downloadDataUrl, downloadPdf, renderPdfBytes, type ExportLabel } from '../viewer/exportImage'
 import { describeEntity, type PropertyRow } from '../viewer/properties'
 import { installBridge } from '../shell/bridge'
@@ -576,7 +584,30 @@ export function useCadApp() {
     refreshMeasurements()
   }
 
-  async function openBuffer(name: string, data: ArrayBuffer, remember: boolean): Promise<boolean> {
+  async function rememberOpened(
+    name: string,
+    size: number,
+    data: ArrayBuffer | null,
+    path?: string,
+  ): Promise<void> {
+    try {
+      await rememberOpenedFile({ name, size, data, path })
+      state.recent = await listRecent()
+    } catch {
+      try {
+        state.recent = await listRecent()
+      } catch {
+        // Recent files are optional; opening the drawing already succeeded.
+      }
+    }
+  }
+
+  async function openBuffer(
+    name: string,
+    data: ArrayBuffer,
+    remember: boolean,
+    path?: string,
+  ): Promise<boolean> {
     const kind = fileKind(name)
     if (kind === 'unknown') {
       state.error = translate('errors.type')
@@ -599,8 +630,10 @@ export function useCadApp() {
       return false
     }
     if (kind === 'solidworks' || kind === 'revit') {
-      return openPreview(name, data, remember)
+      return openPreview(name, data, remember, path)
     }
+    const size = data.byteLength
+    const cacheCopy = remember ? cloneDrawingBytes(data) : null
     state.opening = true
     state.progress = 0
     state.error = ''
@@ -633,14 +666,7 @@ export function useCadApp() {
       }
       state.viewReady = true
       setNavigation('select')
-      if (remember) {
-        try {
-          await rememberFile(name, data)
-          state.recent = await listRecent()
-        } catch {
-          state.recent = await listRecent()
-        }
-      }
+      if (remember) await rememberOpened(name, size, cacheCopy, path)
       return true
     } catch (error) {
       console.error(error)
@@ -651,7 +677,12 @@ export function useCadApp() {
     }
   }
 
-  async function openPreview(name: string, data: ArrayBuffer, remember: boolean): Promise<boolean> {
+  async function openPreview(
+    name: string,
+    data: ArrayBuffer,
+    remember: boolean,
+    path?: string,
+  ): Promise<boolean> {
     state.opening = true
     state.progress = 0
     state.error = ''
@@ -688,14 +719,7 @@ export function useCadApp() {
       previewOrder.push(session.id)
       showPreview(session)
       if (!inspected.preview) state.notice = translate('preview.missing')
-      if (remember) {
-        try {
-          await rememberFile(name, data)
-          state.recent = await listRecent()
-        } catch {
-          state.recent = await listRecent()
-        }
-      }
+      if (remember) await rememberOpened(name, data.byteLength, cloneDrawingBytes(data), path)
       return true
     } catch (error) {
       console.error(error)
@@ -788,17 +812,27 @@ export function useCadApp() {
     }
   }
 
-  async function openRecent(entry: RecentFile): Promise<void> {
-    if (!entry.stored) {
-      state.error = translate('recent.unavailable')
-      return
+  async function openRecent(entry: RecentFile): Promise<boolean> {
+    const plan = planRecentOpen(entry, isDesktopShell())
+    if (plan.kind === 'path') {
+      try {
+        const drawing = await readDrawingPath(plan.path)
+        await openBuffer(drawing.name, drawing.data, true, plan.path)
+        return true
+      } catch (error) {
+        console.error(error)
+      }
     }
-    const data = await loadRecent(entry.id)
-    if (!data) {
-      state.error = translate('recent.unavailable')
-      return
+    if (plan.kind === 'path' || plan.kind === 'cache') {
+      const data = await loadRecent(entry.id)
+      if (data) {
+        await openBuffer(entry.name, data, true, entry.path)
+        return true
+      }
     }
-    await openBuffer(entry.name, data, true)
+    state.notice = translate('recent.reselect')
+    state.error = ''
+    return false
   }
 
   function setNavigation(tool: 'select' | 'pan'): void {
@@ -926,16 +960,21 @@ export function useCadApp() {
       state.cursor = { x: local.x, y: local.y }
     })
     installBridge({
-      openCadFile: (name, data) => openBuffer(name, data, true),
+      openCadFile: (name, data, path) => openBuffer(name, data, true, path),
       worldToClient,
     })
     if (isDesktopShell()) {
       void probeDesktopAssets()
       void bindDesktopOpens(async (path) => {
-        const drawing = await readDrawingPath(path)
-        const size = drawing.data.byteLength
-        const opened = await openBuffer(drawing.name, drawing.data, true)
-        await noteRuntime(`opened ${path} name=${drawing.name} bytes=${size} ok=${opened}`)
+        try {
+          const drawing = await readDrawingPath(path)
+          const size = drawing.data.byteLength
+          const opened = await openBuffer(drawing.name, drawing.data, true, path)
+          await noteRuntime(`opened ${path} name=${drawing.name} bytes=${size} ok=${opened}`)
+        } catch (error) {
+          console.error(error)
+          state.error = translate('errors.open')
+        }
       })
     }
     if (isAndroidShell()) {
@@ -987,10 +1026,15 @@ export function useCadApp() {
   }
 
   async function openNative(): Promise<void> {
-    const path = await pickDrawingPath()
-    if (!path) return
-    const drawing = await readDrawingPath(path)
-    await openBuffer(drawing.name, drawing.data, true)
+    try {
+      const path = await pickDrawingPath()
+      if (!path) return
+      const drawing = await readDrawingPath(path)
+      await openBuffer(drawing.name, drawing.data, true, path)
+    } catch (error) {
+      console.error(error)
+      state.error = translate('errors.open')
+    }
   }
 
   function exportLabels(): ExportLabel[] {
