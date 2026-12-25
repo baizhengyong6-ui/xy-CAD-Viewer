@@ -305,6 +305,11 @@ select, .scale-row input {
   font-size: 0.88rem;
   line-height: 1.45;
 }
+.model-canvas {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
 .preview-canvas {
   flex: 1;
   min-height: 0;

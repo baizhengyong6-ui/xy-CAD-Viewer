@@ -4,7 +4,30 @@ nist_ftc_06.sldprt
   github.com/cadmpeg/cadmpeg corpus/nist-pmi. Acknowledgement requested by
   NIST; the NIST logo is not used.
 
+nist_mtc_box.sldasm
+  NIST MTC CRADA box assembly, SolidWorks 2016. Public domain U.S.
+  government work. Copied from cehaho/OpenSW examples, originally
+  NIST-MTC-Assembly.zip. The file notes: MODEL IS PUBLIC DOMAIN.
+
+lego_brick.slddrw
+  2x4 LEGO brick drawing from andyeske/How-to-CAD-Almost-Anything,
+  MIT License, Copyright 2024 andyeske.
+
 empty.rfa
   Minimal Revit family from DynamoDS/RevitTestFramework
   src/Tests/Samples/empty.rfa, MIT License, Copyright 2014 Autodesk.
   Redistributed here as a preview-extraction fixture.
+
+office_layout_2024.rvt
+  Revit 2024 office layout from DynamoDS/RefineryPrimer
+  Samples/Revit2024/02-03_OfficeLayout/02-03_OfficeLayout.rvt,
+  Apache License 2.0.
+
+bimo_evaporator_2025.rfa
+  Revit 2025 family from bimo-br/bimo-templates
+  Famílias/Climatização/Evaporadoras/EQM-EVAPORADORA-SPLIT-P9000_36000BTU.rfa,
+  Apache License 2.0.
+
+bimo_hvac_2025.rte
+  Revit 2025 HVAC template from bimo-br/bimo-templates
+  Templates/BIMO-TEMPLATE-CLIMATIZAÇÃO-2025.rte, Apache License 2.0.
