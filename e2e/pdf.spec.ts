@@ -1,0 +1,75 @@
+import { readFile } from 'node:fs/promises'
+import { expect, test, type Page } from '@playwright/test'
+
+async function openMeasureFixture(page: Page): Promise<void> {
+  await page.goto('./')
+  await page.getByTestId('open-samples').click()
+  await page.getByTestId('sample-measure-fixture').click()
+  await expect(page.getByTestId('file-name')).toContainText('measure-fixture.dxf')
+  await expect(page.getByTestId('stage')).toHaveAttribute('data-view-ready', 'true')
+  await page.getByTestId('recent-collapse').click()
+  await page.getByTestId('zoom-extents').click()
+  await expect
+    .poll(async () => {
+      return page.evaluate(() => {
+        const start = window.lantu.worldToClient(0, 0)
+        const end = window.lantu.worldToClient(100, 0)
+        const host = document.querySelector('[data-testid="viewer-host"]')?.getBoundingClientRect()
+        if (!start || !end || !host) return false
+        const inside = (point: { x: number; y: number }) =>
+          point.x > host.left + 8 &&
+          point.y > host.top + 8 &&
+          point.x < host.right - 8 &&
+          point.y < host.bottom - 8
+        return inside(start) && inside(end)
+      })
+    })
+    .toBe(true)
+}
+
+test('PDF export asks for drawing corners and downloads a PDF', async ({ page }) => {
+  await openMeasureFixture(page)
+  await page.getByTestId('zoom-in').click()
+  await page.getByTestId('zoom-in').click()
+  await page.getByTestId('export-pdf').click()
+  await expect(page.getByText('指定图纸左上角').first()).toBeVisible()
+  await expect(page.getByTestId('export-pdf')).toHaveClass(/on/)
+  await page.getByTestId('zoom-extents').click()
+  await expect
+    .poll(async () => {
+      return page.evaluate(() => {
+        const topLeft = window.lantu.worldToClient(0, 62)
+        const bottomRight = window.lantu.worldToClient(100, 0)
+        return Boolean(topLeft && bottomRight)
+      })
+    })
+    .toBe(true)
+
+  const corners = await page.evaluate(() => ({
+    topLeft: window.lantu.worldToClient(0, 62),
+    bottomRight: window.lantu.worldToClient(100, 0),
+  }))
+  if (!corners.topLeft || !corners.bottomRight) throw new Error('plot corners are not on screen')
+  await page.mouse.click(corners.topLeft.x, corners.topLeft.y)
+  await expect(page.getByText('指定图纸右下角').first()).toBeVisible()
+
+  const downloadPromise = page.waitForEvent('download')
+  await page.mouse.click(corners.bottomRight.x, corners.bottomRight.y)
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toBe('measure-fixture.pdf')
+  const saved = await download.path()
+  if (!saved) throw new Error('download was not saved')
+  const bytes = await readFile(saved)
+  expect(bytes.subarray(0, 4).toString('utf8')).toBe('%PDF')
+  expect(bytes.byteLength).toBeGreaterThan(1000)
+  await expect(page.getByTestId('export-pdf')).not.toHaveClass(/on/)
+})
+
+test('Escape cancels PDF corner selection', async ({ page }) => {
+  await openMeasureFixture(page)
+  await page.getByTestId('export-pdf').click()
+  await expect(page.getByText('指定图纸左上角').first()).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('export-pdf')).not.toHaveClass(/on/)
+  await expect(page.getByText('单击图元查看特性')).toBeVisible()
+})

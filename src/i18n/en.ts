@@ -219,5 +219,9 @@ export default {
   },
   export: {
     footer: '{name} · Lantu',
+    pdfTopLeft: 'Specify the drawing top-left corner',
+    pdfBottomRight: 'Specify the drawing bottom-right corner',
+    pdfHint: 'Export PDF: pick the drawing top-left corner, then the bottom-right corner. Use Extents, Zoom, or Pan as needed. Esc cancels.',
+    pdfTooSmall: 'That window is too small. Pick the top-left and bottom-right corners again.',
   },
 }

@@ -219,5 +219,9 @@ export default {
   },
   export: {
     footer: '{name} · 览图',
+    pdfTopLeft: '指定图纸左上角',
+    pdfBottomRight: '指定图纸右下角',
+    pdfHint: '导出 PDF：先点图纸左上角，再点右下角。可用全图、放大、缩小或平移，Esc 取消。',
+    pdfTooSmall: '选择的范围太小，请重新指定左上角和右下角。',
   },
 }
