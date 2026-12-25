@@ -137,6 +137,17 @@ export class Drawing2dViewer {
       const at = map(item.x, item.y)
       ctx.fillText(item.text, at.x, at.y)
     }
+    ctx.fillStyle = '#1a1a1a'
+    for (const arrow of sheet.arrows ?? []) {
+      const tip = map(arrow.x, arrow.y)
+      const size = 5
+      ctx.beginPath()
+      ctx.moveTo(tip.x, tip.y)
+      ctx.lineTo(tip.x - arrow.dx * size + arrow.dy * size * 0.4, tip.y + arrow.dy * size + arrow.dx * size * 0.4)
+      ctx.lineTo(tip.x - arrow.dx * size - arrow.dy * size * 0.4, tip.y + arrow.dy * size - arrow.dx * size * 0.4)
+      ctx.closePath()
+      ctx.fill()
+    }
     ctx.restore()
     this.canvas.dataset.offset = `${Math.round(this.offset.x)},${Math.round(this.offset.y)}`
     this.canvas.dataset.sheetViews = String(sheet.views.length)

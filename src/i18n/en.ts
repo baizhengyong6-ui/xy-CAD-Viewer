@@ -99,7 +99,8 @@ export default {
     },
   },
   drawing: {
-    banner: 'Each drawing view was placed at the sheet position stored in the file, using that view’s own cached edges. Dimension numbers that could be read are shown beside the views. The border is the sheet edge, not a regenerated SolidWorks title block.',
+    banner: 'Each drawing view was placed at the sheet position stored in the file, using that view’s own cached edges. Dimension lines, arrows, the border, and title-block dividers are drawn from the sheet records.',
+    levels: 'This Revit file has no rotatable solid mesh. The stored levels are drawn below instead of a blank preview.',
     edges: '{count} cached edges',
   },
   preview: {

@@ -12,6 +12,7 @@ export interface RevitGeometryResult {
   metadata: Array<{ key: string; value: string }>
   reason: string | null
   groups: ModelGroup[]
+  storeys: Array<{ name: string; elevation: number }>
 }
 
 let ready: Promise<unknown> | null = null
@@ -40,7 +41,7 @@ export async function parseRevitGeometry(
     const opened = openRvtBytesWithDiagnosticsMode(bytes, 'scaffold')
     const glb = modelToGlb(opened.model)
     if (!glb || glb.byteLength < 20) {
-      return { glb: null, metadata, reason: 'empty-glb', groups: [] }
+      return { glb: null, metadata, reason: 'empty-glb', groups: [], storeys: [] }
     }
     let scene: RevitSceneNode | null = null
     try {
@@ -49,10 +50,18 @@ export async function parseRevitGeometry(
       scene = null
     }
     const groups = groupsFromRevit(scene, parseGlbJson(glb)?.nodes ?? [])
-    return { glb, metadata, reason: null, groups }
+    const storeys = Array.isArray(opened.model?.building_storeys)
+      ? opened.model.building_storeys
+          .map((storey: { name?: string; elevation_feet?: number }) => ({
+            name: String(storey.name ?? ''),
+            elevation: Number(storey.elevation_feet ?? 0),
+          }))
+          .filter((storey: { name: string }) => storey.name)
+      : []
+    return { glb, metadata, reason: null, groups, storeys }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    return { glb: null, metadata: [], reason: message, groups: [] }
+    return { glb: null, metadata: [], reason: message, groups: [], storeys: [] }
   }
 }
 

@@ -33,4 +33,9 @@ describe('Revit geometry from real files', () => {
     const result = await parseRevitGeometry(sample('public/samples/native/empty.rfa'), wasm)
     expect(glbTriangleCount(result.glb ?? new Uint8Array())).toBe(0)
   })
+
+  it('reads storey names from the office layout even when used as level content', async () => {
+    const result = await parseRevitGeometry(sample('public/samples/native/office_layout_2024.rvt'), wasm)
+    expect(result.storeys.some((storey) => storey.name === 'Level 0')).toBe(true)
+  }, 20000)
 })

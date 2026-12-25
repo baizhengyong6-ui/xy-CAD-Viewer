@@ -979,7 +979,7 @@ export function useCadApp() {
         const session: DrawingSession = {
           id: `drawing-${tabSequence}`,
           name,
-          banner: translate('drawing.banner'),
+          banner: translate(geometry.drawing.polylines.length === 0 ? 'drawing.levels' : 'drawing.banner'),
           metadata,
           drawing: geometry.drawing,
         }
@@ -1138,6 +1138,41 @@ export function useCadApp() {
         upAxis: 'z',
         parts: [],
         drawing: null,
+      }
+    }
+    if (parsed.storeys.length > 0) {
+      const height = 0.08 + parsed.storeys.length * 0.04
+      return {
+        mesh: null,
+        glb: null,
+        reason: null,
+        groups: [],
+        canSplitParts: false,
+        upAxis: 'z',
+        parts: [],
+        drawing: {
+          polylines: [],
+          notes: parsed.storeys.map((storey) => storey.name),
+          viewNames: [],
+          sheet: {
+            width: 0.28,
+            height,
+            views: [],
+            dimensions: [],
+            labels: parsed.storeys.map((storey, index) => ({
+              text: `${storey.name}  ${storey.elevation.toFixed(2)} ft`,
+              x: 0.04,
+              y: 0.04 + index * 0.04,
+            })),
+            border: parsed.storeys.map((_, index) => ({
+              x1: 0.03,
+              y1: 0.03 + index * 0.04,
+              x2: 0.25,
+              y2: 0.03 + index * 0.04,
+            })),
+            arrows: [],
+          },
+        },
       }
     }
     return {
