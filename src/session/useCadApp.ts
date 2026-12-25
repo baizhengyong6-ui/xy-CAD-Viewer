@@ -4,6 +4,8 @@ import {
   AcApOpenViewMode,
   AcApSettingManager,
   AcEdOpenMode,
+  AcEdPromptBoxOptions,
+  AcEdPromptStatus,
   AcEdViewMode,
   acapListFindLayouts,
   clearLayoutMeasurements,
@@ -44,7 +46,8 @@ import {
 import { arcLengthFromPoints, distance, interiorAngle, polygonArea, unitSymbol, type Point2 } from '../measure/math'
 import { cadDataBaseUrl, publicUrl } from '../runtime/assets'
 import { forgetRecent, listRecent, loadRecent, rememberFile, type RecentFile } from '../storage/recent'
-import { captureView, dataUrlToBytes, downloadDataUrl, downloadPdf, renderPdfBytes, type ExportLabel } from '../viewer/exportImage'
+import { capturePlotRegion, captureView, dataUrlToBytes, downloadDataUrl, downloadPdf, renderPdfBytes, type ExportLabel } from '../viewer/exportImage'
+import { plotBoxFromUnknown, plotBoxIsUsable } from '../viewer/exportRegion'
 import { describeEntity, type PropertyRow } from '../viewer/properties'
 import { installBridge } from '../shell/bridge'
 import {
@@ -235,6 +238,7 @@ export function useCadApp() {
     precision: saved.precision,
     cursor: null as Point2 | null,
     copiedId: '',
+    pdfSelecting: false,
   })
 
   let toolToken = 0
@@ -582,6 +586,7 @@ export function useCadApp() {
       state.error = translate('errors.type')
       return false
     }
+    if (state.pdfSelecting) cancelTool()
     if (isMobileShell() && data.byteLength > MOBILE_DRAWING_LIMIT_BYTES) {
       state.error = translate('errors.memory', { size: formatByteSize(data.byteLength) })
       return false
@@ -742,6 +747,7 @@ export function useCadApp() {
     }
     const doc = documentForTab(id)
     if (!doc) return
+    if (state.pdfSelecting) cancelTool()
     state.showLayerMenu = false
     state.preview = null
     const ok = await AcApDocManager.instance.activateDocument(doc)
@@ -816,6 +822,7 @@ export function useCadApp() {
   }
 
   function cancelTool(): void {
+    state.pdfSelecting = false
     if (!state.hasDrawing) return
     try {
       AcApDocManager.instance.editor.cancelActiveInput()
@@ -1036,9 +1043,27 @@ export function useCadApp() {
       state.error = translate('errors.empty')
       return
     }
+    if (state.pdfSelecting) return
+    cancelTool()
+    const tabId = state.activeTabId
+    state.pdfSelecting = true
     try {
+      const options = new AcEdPromptBoxOptions(
+        translate('export.pdfTopLeft'),
+        translate('export.pdfBottomRight'),
+      )
+      const picked = await AcApDocManager.instance.editor.getBox(options)
+      if (picked.status !== AcEdPromptStatus.OK || !picked.value) return
+      if (state.activeTabId !== tabId) return
+      const box = plotBoxFromUnknown(picked.value)
+      if (!plotBoxIsUsable(box)) {
+        state.error = translate('export.pdfTooSmall')
+        return
+      }
+      const latest = view()
+      if (!latest) throw new Error('missing view')
       const footer = translate('export.footer', { name: state.fileName })
-      const dataUrl = await captureView(current, exportLabels(), footer)
+      const dataUrl = await capturePlotRegion(latest, box, exportLabels(), footer)
       const stem = state.fileName.replace(/\.(dwg|dxf)$/i, '')
       const bytes = await renderPdfBytes(dataUrl)
       if (isMobileShell()) await shareMobileFile('pdf', bytes, `${stem}.pdf`)
@@ -1047,6 +1072,9 @@ export function useCadApp() {
     } catch (error) {
       console.error(error)
       state.error = translate('errors.export')
+    } finally {
+      state.pdfSelecting = false
+      setNavigation('select')
     }
   }
 

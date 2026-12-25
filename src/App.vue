@@ -205,7 +205,7 @@ function handleEscape(event: KeyboardEvent): void {
     event.stopPropagation()
     return
   }
-  if (cad.state.tool !== 'select' || cad.isCommandActive()) {
+  if (cad.state.pdfSelecting || cad.state.tool !== 'select' || cad.isCommandActive()) {
     cad.cancelTool()
     event.preventDefault()
     event.stopPropagation()
@@ -214,6 +214,18 @@ function handleEscape(event: KeyboardEvent): void {
 
 function onKeyDown(event: KeyboardEvent): void {
   if (event.key === 'Shift') cad.setSnapSuspended(true)
+  const typing = isTypingTarget(event.target)
+  const pdfNav =
+    cad.state.pdfSelecting &&
+    (event.key === 'f' ||
+      event.key === 'F' ||
+      event.code === 'KeyF' ||
+      event.key === '+' ||
+      event.key === '=' ||
+      event.key === '-' ||
+      event.key === '_' ||
+      event.code === 'Equal' ||
+      event.code === 'Minus')
   const action = matchShortcut({
     key: event.key,
     code: event.code,
@@ -223,7 +235,7 @@ function onKeyDown(event: KeyboardEvent): void {
     shiftKey: event.shiftKey,
     repeat: event.repeat,
     composing: event.isComposing || event.keyCode === 229,
-    typing: isTypingTarget(event.target),
+    typing: typing && !pdfNav,
     commandActive: cad.isCommandActive(),
   })
   if (!action) return
@@ -303,7 +315,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize)
 })
 
-const hint = computed(() => t(`measure.hints.${cad.state.tool}`))
+const hint = computed(() => (cad.state.pdfSelecting ? t('export.pdfHint') : t(`measure.hints.${cad.state.tool}`)))
 
 function chooseFiles(list: FileList | null): void {
   const file = list?.[0]
@@ -636,7 +648,13 @@ function openedLabel(openedAt: number): string {
         <button type="button" data-testid="export-png" :title="shortcutTitle('png')" @click="cad.exportPng()">
           {{ t('toolbar.png') }}
         </button>
-        <button type="button" data-testid="export-pdf" :title="shortcutTitle('pdf')" @click="cad.exportPdf()">
+        <button
+          type="button"
+          data-testid="export-pdf"
+          :class="{ on: cad.state.pdfSelecting }"
+          :title="shortcutTitle('pdf')"
+          @click="cad.exportPdf()"
+        >
           {{ t('toolbar.pdf') }}
         </button>
       </div>
