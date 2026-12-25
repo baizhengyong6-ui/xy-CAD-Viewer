@@ -137,10 +137,25 @@ export class Drawing2dViewer {
       }
     }
     ctx.fillStyle = '#1c241e'
+    const textPx = Math.max(5, fit * 0.00205)
+    ctx.font = `${textPx}px "Lantu Sans", sans-serif`
+    ctx.textBaseline = 'alphabetic'
     for (const item of [...sheet.dimensions, ...sheet.labels]) {
       const at = map(item.x, item.y)
-      ctx.font = item.text.length > 18 ? '7px "Lantu Sans", sans-serif' : '8px "Lantu Sans", sans-serif'
-      ctx.fillText(item.text, at.x, at.y)
+      const title = item.x > 0.15 && item.y < 0.07
+      if (title) {
+        ctx.save()
+        const cell = titleCell(item.x, item.y)
+        const a = map(cell.minX, cell.maxY)
+        const b = map(cell.maxX, cell.minY)
+        ctx.beginPath()
+        ctx.rect(a.x + 1, a.y + 1, Math.max(2, b.x - a.x - 2), Math.max(2, b.y - a.y - 2))
+        ctx.clip()
+        ctx.fillText(item.text, at.x, at.y)
+        ctx.restore()
+      } else {
+        ctx.fillText(item.text, at.x, at.y)
+      }
     }
     ctx.fillStyle = '#1a1a1a'
     for (const arrow of sheet.arrows ?? []) {
@@ -157,4 +172,43 @@ export class Drawing2dViewer {
     this.canvas.dataset.offset = `${Math.round(this.offset.x)},${Math.round(this.offset.y)}`
     this.canvas.dataset.sheetViews = String(sheet.views.length)
   }
+}
+
+function titleCell(x: number, y: number): { minX: number; minY: number; maxX: number; maxY: number } {
+  if (x < 0.1966) {
+    const rows = [0.034, 0.0388, 0.0435, 0.0483, 0.0531, 0.0578, 0.0626]
+    let minY = 0.0127
+    let maxY = 0.034
+    for (let i = 0; i < rows.length - 1; i += 1) {
+      if (y >= rows[i] && y < rows[i + 1]) {
+        minY = rows[i]
+        maxY = rows[i + 1]
+      }
+    }
+    if (y >= 0.0578) {
+      minY = 0.0578
+      maxY = 0.0626
+    }
+    const cols = [0.1535, 0.1726, 0.1845, 0.1966]
+    let minX = cols[0]
+    let maxX = cols[1]
+    for (let i = 0; i < cols.length - 1; i += 1) {
+      if (x >= cols[i] && x < cols[i + 1]) {
+        minX = cols[i]
+        maxX = cols[i + 1]
+      }
+    }
+    if (y < 0.034) return { minX: 0.1535, minY: 0.0127, maxX: 0.1966, maxY: 0.034 }
+    return { minX, minY, maxX, maxY }
+  }
+  if (y >= 0.0533) return { minX: 0.1966, minY: 0.0533, maxX: 0.2667, maxY: 0.0626 }
+  if (y >= 0.031) return { minX: 0.1966, minY: 0.031, maxX: 0.2667, maxY: 0.0533 }
+  if (y >= 0.0181) {
+    if (x < 0.2067) return { minX: 0.1966, minY: 0.0181, maxX: 0.2067, maxY: 0.031 }
+    if (x < 0.2522) return { minX: 0.2067, minY: 0.0181, maxX: 0.2522, maxY: 0.031 }
+    return { minX: 0.2522, minY: 0.0181, maxX: 0.2667, maxY: 0.031 }
+  }
+  if (x < 0.2175) return { minX: 0.1966, minY: 0.0127, maxX: 0.2175, maxY: 0.0181 }
+  if (x < 0.2422) return { minX: 0.2175, minY: 0.0127, maxX: 0.2422, maxY: 0.0181 }
+  return { minX: 0.2422, minY: 0.0127, maxX: 0.2667, maxY: 0.0181 }
 }

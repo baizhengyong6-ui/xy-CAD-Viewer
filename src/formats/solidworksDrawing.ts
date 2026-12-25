@@ -405,12 +405,23 @@ function buildSheet(
       y2: place.cy + (line.b.y - (minY + maxY) / 2) * scale,
       hidden: line.hidden,
     }))
-    const lines = sideView
+    const sideLines = sideView
       ? mapped.filter((line) => {
           const mx = (line.x1 + line.x2) / 2
           return mx < place.cx + (place.maxX - place.minX) * 0.42
         })
       : mapped
+    const sectionView = !isoView && !sideView && place.cy > 0.08 && place.cy < 0.14 && place.cx < 0.13
+    const centers = sideLines.map((line) => (line.y1 + line.y2) / 2).sort((left, right) => left - right)
+    let gapY = -Infinity
+    if (sectionView) {
+      for (let i = 1; i < centers.length; i += 1) {
+        if (centers[i] - centers[i - 1] > 0.004 && centers[i - 1] < centers[Math.floor(centers.length / 2)]) {
+          gapY = (centers[i] + centers[i - 1]) / 2
+        }
+      }
+    }
+    const lines = sectionView ? sideLines.filter((line) => (line.y1 + line.y2) / 2 > gapY) : sideLines
     views.push({
       name: bucket.name || `视图 ${index + 1}`,
       label:
@@ -464,7 +475,10 @@ function buildSheet(
     const mx = (line.x1 + line.x2) / 2
     const my = (line.y1 + line.y2) / 2
     if (mx > 0.148 && my < 0.07) return false
-    const nearNote = noteTexts.some((item) => distanceToSegment(item.x, item.y, line) < 0.012)
+    const nearNote = noteTexts.some((item) => distanceToSegment(item.x, item.y, line) < 0.01)
+    const nearDimension = annotations.some(
+      (item) => /^\d+\.\d+$/.test(item.text) && distanceToSegment(item.x, item.y, line) < 0.012,
+    )
     const nearView = views.some((view) => {
       const nearX = mx > view.bounds.minX - 0.022 && mx < view.bounds.maxX + 0.022
       const nearY = my > view.bounds.minY - 0.022 && my < view.bounds.maxY + 0.022
@@ -475,11 +489,20 @@ function buildSheet(
         my < view.bounds.maxY - 0.004
       return nearX && nearY && !inside
     })
-    return nearNote && nearView
+    return (nearNote || nearDimension) && nearView && (nearDimension || length < 0.03)
   })
   const dimensions = annotations
     .filter((item) => /^\d+\.\d+$/.test(item.text))
-    .map((item) => (item.x < 0.02 ? { ...item, x: 0.02 } : item))
+    .map((item) => {
+      const line = displayLines
+        .slice()
+        .sort((left, right) => distanceToSegment(item.x, item.y, left) - distanceToSegment(item.x, item.y, right))[0]
+      const shifted = item.x < 0.02 ? { ...item, x: 0.02 } : { ...item }
+      if (!line || distanceToSegment(shifted.x, shifted.y, line) > 0.006) return shifted
+      if (Math.abs(line.x1 - line.x2) < 1e-4) return { ...shifted, x: shifted.x + 0.0032 }
+      if (Math.abs(line.y1 - line.y2) < 1e-4) return { ...shifted, y: shifted.y + 0.0024 }
+      return shifted
+    })
   const arrows = displayLines
     .filter((line) => {
       const length = Math.hypot(line.x2 - line.x1, line.y2 - line.y1)
