@@ -1,14 +1,18 @@
 import init, {
+  buildSceneGraph,
   fileMetadata,
   modelToGlb,
   openRvtBytesWithDiagnosticsMode,
 } from '../../vendor/rvt-rs/pkg/rvt.js'
 import wasmUrl from '../../vendor/rvt-rs/pkg/rvt_bg.wasm?url'
+import { groupsFromRevit, parseGlbJson, type ModelGroup, type RevitSceneNode } from '../viewer/modelGroups'
 
 export interface RevitGeometryResult {
   glb: Uint8Array | null
   metadata: Array<{ key: string; value: string }>
   reason: string | null
+  groups: ModelGroup[]
+  storeys: Array<{ name: string; elevation: number }>
 }
 
 let ready: Promise<unknown> | null = null
@@ -37,12 +41,27 @@ export async function parseRevitGeometry(
     const opened = openRvtBytesWithDiagnosticsMode(bytes, 'scaffold')
     const glb = modelToGlb(opened.model)
     if (!glb || glb.byteLength < 20) {
-      return { glb: null, metadata, reason: 'empty-glb' }
+      return { glb: null, metadata, reason: 'empty-glb', groups: [], storeys: [] }
     }
-    return { glb, metadata, reason: null }
+    let scene: RevitSceneNode | null = null
+    try {
+      scene = buildSceneGraph(opened.model) as RevitSceneNode
+    } catch {
+      scene = null
+    }
+    const groups = groupsFromRevit(scene, parseGlbJson(glb)?.nodes ?? [])
+    const storeys = Array.isArray(opened.model?.building_storeys)
+      ? opened.model.building_storeys
+          .map((storey: { name?: string; elevation_feet?: number }) => ({
+            name: String(storey.name ?? ''),
+            elevation: Number(storey.elevation_feet ?? 0),
+          }))
+          .filter((storey: { name: string }) => storey.name)
+      : []
+    return { glb, metadata, reason: null, groups, storeys }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    return { glb: null, metadata: [], reason: message }
+    return { glb: null, metadata: [], reason: message, groups: [], storeys: [] }
   }
 }
 

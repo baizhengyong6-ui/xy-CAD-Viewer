@@ -9,12 +9,26 @@ declare module '*/display.js' {
         vertices: ArrayLike<number>
         normals?: ArrayLike<number>
         triangleIndices: ArrayLike<number>
+        edgeAnnotations?: Array<{ vertices: number[]; id: number }>
+        metadata?: { rawId?: number } | null
+        bounds?: { center: number[]; min: number[]; max: number[] } | null
       }>
       stats?: { faces: number; triangles: number }
       errors?: string[]
     }
   }
   export default display
+}
+
+declare module '*/modern.js' {
+  const container: {
+    decompressOpenSX(
+      bytes: Uint8Array,
+      inflateRaw: (bytes: Uint8Array) => Uint8Array,
+      inflate: (bytes: Uint8Array) => Uint8Array,
+    ): Record<string, Uint8Array>
+  }
+  export default container
 }
 
 declare module '*/inflate.js' {
@@ -32,6 +46,13 @@ declare module '*/rvt.js' {
     mode: string,
   ): { model: unknown; diagnostics: unknown }
   export function modelToGlb(model: unknown): Uint8Array
+  export function buildSceneGraph(model: unknown): {
+    name?: string
+    ifc_type?: string
+    entity_index?: number
+    storey_index?: number
+    children?: unknown[]
+  }
   export function fileMetadata(bytes: Uint8Array): {
     release?: string
     build?: string

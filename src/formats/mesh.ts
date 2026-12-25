@@ -5,6 +5,8 @@ export interface TriangleMesh {
   triangleCount: number
   /** Model units are metres for both SolidWorks display meshes and Revit glTF. */
   unit: 'm'
+  /** Stored CAD edge segments as xyzxyz pairs, when the reader has them. */
+  edges?: Float32Array
 }
 
 export function meshFromFaces(
@@ -12,21 +14,28 @@ export function meshFromFaces(
     vertices: ArrayLike<number>
     normals?: ArrayLike<number>
     triangleIndices: ArrayLike<number>
+    edgeAnnotations?: Array<{ vertices: [number, number] | number[]; id: number }>
   }>,
 ): TriangleMesh | null {
   let vertexCount = 0
   let indexCount = 0
+  let edgeCount = 0
   for (const face of faces) {
     vertexCount += Math.floor(face.vertices.length / 3)
     indexCount += face.triangleIndices.length
+    for (const edge of face.edgeAnnotations ?? []) {
+      if (edge.id !== 0) edgeCount += 1
+    }
   }
   if (vertexCount === 0 || indexCount < 3) return null
 
   const positions = new Float32Array(vertexCount * 3)
   const normals = new Float32Array(vertexCount * 3)
   const indices = new Uint32Array(indexCount)
+  const edges = edgeCount > 0 ? new Float32Array(edgeCount * 6) : undefined
   let vertexBase = 0
   let indexBase = 0
+  let edgeBase = 0
   let normalFilled = true
 
   for (const face of faces) {
@@ -40,6 +49,22 @@ export function meshFromFaces(
     for (let i = 0; i < face.triangleIndices.length; i += 1) {
       indices[indexBase + i] = face.triangleIndices[i] + vertexBase
     }
+    if (edges) {
+      for (const edge of face.edgeAnnotations ?? []) {
+        if (edge.id === 0) continue
+        const ia = edge.vertices[0]
+        const ib = edge.vertices[1]
+        if (ia < 0 || ib < 0 || ia >= count || ib >= count) continue
+        const base = edgeBase * 6
+        edges[base] = face.vertices[ia * 3]
+        edges[base + 1] = face.vertices[ia * 3 + 1]
+        edges[base + 2] = face.vertices[ia * 3 + 2]
+        edges[base + 3] = face.vertices[ib * 3]
+        edges[base + 4] = face.vertices[ib * 3 + 1]
+        edges[base + 5] = face.vertices[ib * 3 + 2]
+        edgeBase += 1
+      }
+    }
     vertexBase += count
     indexBase += face.triangleIndices.length
   }
@@ -51,6 +76,7 @@ export function meshFromFaces(
     indices,
     triangleCount: Math.floor(indices.length / 3),
     unit: 'm',
+    ...(edges && edgeBase > 0 ? { edges: edgeBase === edgeCount ? edges : edges.subarray(0, edgeBase * 6) } : {}),
   }
 }
 

@@ -13,6 +13,21 @@ describe('triangle mesh assembly', () => {
     expect(mesh?.triangleCount).toBe(1)
     expect(mesh?.positions.length).toBe(9)
   })
+
+  it('keeps stored SolidWorks feature edges for 3D snapping', () => {
+    const mesh = meshFromFaces([
+      {
+        vertices: [0, 0, 0, 1, 0, 0, 0, 1, 0],
+        triangleIndices: [0, 1, 2],
+        edgeAnnotations: [
+          { vertices: [0, 1], id: 7 },
+          { vertices: [1, 2], id: 0 },
+        ],
+      },
+    ])
+    expect(mesh?.edges).toHaveLength(6)
+    expect(Array.from(mesh?.edges ?? [])).toEqual([0, 0, 0, 1, 0, 0])
+  })
 })
 
 describe('3D measurement math', () => {

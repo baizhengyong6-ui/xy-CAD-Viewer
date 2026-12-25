@@ -15,6 +15,8 @@ export interface LantuBridge {
   /** Shells (Tauri, Capacitor, ArkWeb) push a local file without a browser picker. */
   openCadFile(name: string, data: ArrayBuffer, path?: string): Promise<boolean>
   worldToClient(x: number, y: number): WorldPoint | null
+  modelToClient?(x: number, y: number, z: number): WorldPoint | null
+  modelSampleVertex?: () => { x: number; y: number; z: number } | null
   measurementDrawStyle?: () => MeasurementDrawStyleSnapshot
 }
 

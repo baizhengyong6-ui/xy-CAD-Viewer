@@ -22,11 +22,19 @@ describe('SolidWorks display-mesh geometry', () => {
     const result = parseSolidWorksMesh('nist_mtc_box.sldasm', sample('public/samples/native/nist_mtc_box.sldasm'))
     expect(result.mesh).not.toBeNull()
     expect(result.mesh!.triangleCount).toBeGreaterThan(1000)
+    expect(result.hasPartIdentity).toBe(true)
+    expect(result.parts.filter((part) => part.mesh).length).toBeGreaterThan(3)
   })
 
-  it('does not treat a drawing DisplayLists stream as a part mesh', () => {
+  it('keeps SolidWorks part feature edges for snapping', () => {
+    const result = parseSolidWorksMesh('nist_ftc_06.sldprt', sample('public/samples/native/nist_ftc_06.sldprt'))
+    expect(result.mesh?.edges?.length ?? 0).toBeGreaterThan(30)
+    expect(result.hasPartIdentity).toBe(false)
+  })
+
+  it('reads cached view edges from a SolidWorks drawing', () => {
     const result = parseSolidWorksMesh('lego_brick.slddrw', sample('public/samples/native/lego_brick.slddrw'))
     expect(result.mesh).toBeNull()
-    expect(result.reason).toBe('drawing')
-  })
+    expect(result.drawing?.polylines.length ?? 0).toBeGreaterThan(100)
+  }, 15000)
 })

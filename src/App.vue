@@ -6,6 +6,7 @@ import { formatChord, isTypingTarget, matchShortcut, SHORTCUT_HINTS, type Shortc
 import { filterLayers } from './session/layers'
 import { acceptAttribute } from './formats/extensions'
 import { SAMPLE_FILES, useCadApp, type MeasureRow } from './session/useCadApp'
+import { STANDARD_VIEW_ORDER, type StandardViewId } from './viewer/standardViews'
 import { formatOpenedAt } from './session/tabs'
 import { fetchAppInfo, isDesktopShell, type DesktopInfo } from './shell/desktop'
 import { isMobileShell } from './shell/mobile'
@@ -15,6 +16,7 @@ import type { PropertyRow } from './viewer/properties'
 const { t, locale } = useI18n()
 const host = ref<HTMLElement | null>(null)
 const modelHost = ref<HTMLElement | null>(null)
+const drawingHost = ref<HTMLElement | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 const dragging = ref(false)
 const scaleDraft = ref('1')
@@ -28,6 +30,10 @@ const snapMenu = ref<HTMLElement | null>(null)
 const compact = ref(false)
 const cad = useCadApp()
 const visibleLayers = computed(() => filterLayers(cad.state.layers, layerQuery.value))
+const visibleModelGroups = computed(() =>
+  filterLayers(cad.state.model?.groups ?? [], cad.state.modelGroupQuery),
+)
+const modelGroupKinds = ['storey', 'category', 'component', 'part'] as const
 const fileAccept = acceptAttribute()
 const previewScale = ref(1)
 const previewOffset = ref({ x: 0, y: 0 })
@@ -245,6 +251,12 @@ function onKeyDown(event: KeyboardEvent): void {
     typing: typing && !pdfNav,
     commandActive: cad.isCommandActive(),
   })
+  if (event.key === 'Enter' && cad.state.model && cad.state.tool === 'area' && !typing) {
+    cad.finishModelArea()
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
   if (!action) return
   if (action === 'escape') {
     handleEscape(event)
@@ -314,7 +326,9 @@ onMounted(async () => {
   applyCompact()
   query.addEventListener('change', applyCompact)
   cad.attachModelHost(modelHost.value)
+  cad.attachDrawingHost(drawingHost.value)
   if (host.value) await cad.mount(host.value)
+  tickCube()
 })
 
 function onResize(): void {
@@ -326,9 +340,27 @@ onBeforeUnmount(() => {
   window.removeEventListener('keyup', onKeyUp, true)
   window.removeEventListener('pointerdown', onPointerDown, true)
   window.removeEventListener('resize', onResize)
+  cancelAnimationFrame(cubeFrame)
 })
 
-const hint = computed(() => (cad.state.pdfSelecting ? t('export.pdfHint') : t(`measure.hints.${cad.state.tool}`)))
+const hint = computed(() => {
+  if (cad.state.pdfSelecting) return t('export.pdfHint')
+  if (cad.state.model && cad.state.tool === 'area') return t('model.areaHint')
+  if (cad.state.model && (cad.state.tool === 'distance' || cad.state.tool === 'angle' || cad.state.tool === 'point')) {
+    return t('model.measureHint')
+  }
+  return t(`measure.hints.${cad.state.tool}`)
+})
+
+function viewLabel(view: StandardViewId): string {
+  return t(`model.views.${view}`)
+}
+
+let cubeFrame = 0
+function tickCube(): void {
+  if (cad.state.model) cad.refreshModelCube()
+  cubeFrame = requestAnimationFrame(tickCube)
+}
 
 function chooseFiles(list: FileList | null): void {
   const file = list?.[0]
@@ -670,6 +702,31 @@ function openedLabel(openedAt: number): string {
         >
           {{ t('toolbar.pdf') }}
         </button>
+        <label class="pdf-opt">
+          {{ t('export.paper') }}
+          <select
+            data-testid="pdf-paper"
+            :value="cad.state.pdfPaper"
+            @change="cad.setPdfPaper(($event.target as HTMLSelectElement).value as 'a4' | 'a3' | 'a0')"
+          >
+            <option value="a4">A4</option>
+            <option value="a3">A3</option>
+            <option value="a0">A0</option>
+          </select>
+        </label>
+        <label class="pdf-opt">
+          {{ t('export.scale') }}
+          <select
+            data-testid="pdf-scale"
+            :value="cad.state.pdfScale"
+            @change="cad.setPdfScale(($event.target as HTMLSelectElement).value as 'fit' | '1:1' | '1:50' | '1:100')"
+          >
+            <option value="fit">{{ t('export.fit') }}</option>
+            <option value="1:1">1:1</option>
+            <option value="1:50">1:50</option>
+            <option value="1:100">1:100</option>
+          </select>
+        </label>
       </div>
 
       <div class="locale">
@@ -728,14 +785,154 @@ function openedLabel(openedAt: number): string {
         data-testid="stage"
         :data-view-ready="cad.state.viewReady ? 'true' : 'false'"
       >
-        <div ref="host" class="host" data-testid="viewer-host" :class="{ hidden: Boolean(cad.state.preview || cad.state.model) }" />
+        <div ref="host" class="host" data-testid="viewer-host" :class="{ hidden: Boolean(cad.state.preview || cad.state.model || cad.state.drawing) }" />
         <div
           v-show="cad.state.model"
           class="preview-stage"
           data-testid="native-model"
         >
           <p class="preview-banner" data-testid="model-banner">{{ cad.state.model?.banner }}</p>
-          <div ref="modelHost" class="model-canvas" data-testid="model-canvas-host" />
+          <div class="model-toolbar" data-testid="model-toolbar">
+            <button
+              v-for="view in STANDARD_VIEW_ORDER"
+              :key="view"
+              type="button"
+              :data-testid="`view-${view}`"
+              @click="cad.setStandardView(view)"
+            >
+              {{ viewLabel(view) }}
+            </button>
+            <button
+              type="button"
+              data-testid="model-wireframe"
+              :class="{ on: cad.state.model?.wireframe }"
+              @click="cad.setModelWireframe(!cad.state.model?.wireframe)"
+            >
+              {{ t('model.wireframe') }}
+            </button>
+            <button
+              type="button"
+              data-testid="model-section"
+              :class="{ on: cad.state.model?.sectionOn }"
+              @click="cad.setModelSection(!cad.state.model?.sectionOn)"
+            >
+              {{ t('model.section') }}
+            </button>
+            <label v-if="cad.state.model?.sectionOn" class="section-controls">
+              <select
+                data-testid="section-axis"
+                :value="cad.state.model.sectionAxis"
+                @change="cad.setModelSection(true, ($event.target as HTMLSelectElement).value as 'x' | 'y' | 'z')"
+              >
+                <option value="x">X</option>
+                <option value="y">Y</option>
+                <option value="z">Z</option>
+              </select>
+              <input
+                data-testid="section-slider"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                :value="cad.state.model.sectionT"
+                @input="cad.setModelSection(true, cad.state.model.sectionAxis, Number(($event.target as HTMLInputElement).value))"
+              />
+              <button type="button" data-testid="section-off" @click="cad.setModelSection(false)">
+                {{ t('model.sectionOff') }}
+              </button>
+            </label>
+            <button
+              v-if="cad.state.tool === 'area' && (cad.state.model?.areaPointCount ?? 0) >= 3"
+              type="button"
+              data-testid="finish-area"
+              @click="cad.finishModelArea()"
+            >
+              {{ t('model.finishArea') }}
+            </button>
+            <div class="layer-menu">
+              <button
+                type="button"
+                data-testid="model-groups"
+                :aria-expanded="cad.state.showModelGroupMenu"
+                @click.stop="cad.state.showModelGroupMenu = !cad.state.showModelGroupMenu"
+              >
+                {{ t('model.groups') }}
+              </button>
+              <div
+                v-if="cad.state.showModelGroupMenu"
+                class="layer-pop layer-panel model-group-pop"
+                data-testid="model-group-pop"
+                @click.stop
+              >
+                <p v-if="!cad.state.model?.canSplitParts" class="muted" data-testid="model-no-parts">
+                  {{ cad.state.model?.partNote }}
+                </p>
+                <template v-else>
+                  <label class="layer-search">
+                    <span class="sr-only">{{ t('model.groupSearch') }}</span>
+                    <input
+                      v-model="cad.state.modelGroupQuery"
+                      type="search"
+                      data-testid="model-group-search"
+                      :placeholder="t('model.groupSearch')"
+                    />
+                  </label>
+                  <div class="panel-head">
+                    <h2>{{ t('model.groups') }}</h2>
+                    <button type="button" class="text" data-testid="model-group-show-all" @click="cad.showAllModelGroups()">
+                      {{ t('layers.showAll') }}
+                    </button>
+                    <button type="button" class="text" data-testid="model-group-restore" @click="cad.restoreModelGroups()">
+                      {{ t('layers.restore') }}
+                    </button>
+                  </div>
+                  <div v-for="kind in modelGroupKinds" :key="kind">
+                    <h3 class="group-kind">{{ t(`model.groupKinds.${kind}`) }}</h3>
+                    <ul class="layer-list">
+                      <li v-for="group in visibleModelGroups.filter((item) => item.kind === kind)" :key="group.id">
+                        <label>
+                          <input
+                            type="checkbox"
+                            :data-testid="`model-group-${group.id}`"
+                            :checked="cad.modelGroupOn(group.id)"
+                            @change="cad.toggleModelGroup(group.id, ($event.target as HTMLInputElement).checked)"
+                          />
+                          <span class="name">{{ group.name }}</span>
+                        </label>
+                        <span class="layer-actions">
+                          <button
+                            type="button"
+                            :data-testid="`isolate-${group.id}`"
+                            @click="cad.isolateModelGroup(group.id)"
+                          >
+                            {{ t('layers.isolate') }}
+                          </button>
+                        </span>
+                      </li>
+                    </ul>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </div>
+          <div ref="modelHost" class="model-canvas" data-testid="model-canvas-host">
+            <div class="view-cube" data-testid="view-cube" :style="{ transform: cad.state.model?.cubeCss }">
+              <button type="button" class="cube-face front" data-testid="cube-front" @click="cad.setStandardView('front')">{{ t('model.views.front') }}</button>
+              <button type="button" class="cube-face back" data-testid="cube-back" @click="cad.setStandardView('back')">{{ t('model.views.back') }}</button>
+              <button type="button" class="cube-face left" data-testid="cube-left" @click="cad.setStandardView('left')">{{ t('model.views.left') }}</button>
+              <button type="button" class="cube-face right" data-testid="cube-right" @click="cad.setStandardView('right')">{{ t('model.views.right') }}</button>
+              <button type="button" class="cube-face top" data-testid="cube-top" @click="cad.setStandardView('top')">{{ t('model.views.top') }}</button>
+              <button type="button" class="cube-face bottom" data-testid="cube-bottom" @click="cad.setStandardView('bottom')">{{ t('model.views.bottom') }}</button>
+            </div>
+          </div>
+        </div>
+        <div
+          v-show="cad.state.drawing"
+          class="preview-stage"
+          data-testid="native-drawing"
+        >
+          <p class="preview-banner" data-testid="drawing-banner">{{ cad.state.drawing?.banner }}</p>
+          <div ref="drawingHost" class="model-canvas" data-testid="drawing-canvas-host" />
         </div>
         <div
           v-if="cad.state.preview"
@@ -761,7 +958,7 @@ function openedLabel(openedAt: number): string {
             <p v-else class="muted" data-testid="preview-missing">{{ t('preview.missing') }}</p>
           </div>
         </div>
-        <div v-if="!cad.state.hasDrawing && !cad.state.preview && !cad.state.model && !cad.state.opening" class="empty">
+        <div v-if="!cad.state.hasDrawing && !cad.state.preview && !cad.state.model && !cad.state.drawing && !cad.state.opening" class="empty">
           <h1>{{ t('empty.title') }}</h1>
           <p>{{ t('empty.body') }}</p>
           <div class="empty-actions">

@@ -310,6 +310,67 @@ select, .scale-row input {
   min-height: 0;
   position: relative;
 }
+.model-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  padding: 0.4rem 0.7rem;
+  background: #141a17;
+  border-bottom: 1px solid var(--line);
+}
+.model-toolbar button { padding: 0.25rem 0.5rem; }
+.section-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.section-controls input[type='range'] { width: 7rem; }
+.pdf-opt {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.pdf-opt select { padding: 0.2rem 0.35rem; }
+.model-group-pop {
+  position: absolute;
+  z-index: 8;
+  max-height: min(70vh, 28rem);
+  overflow: auto;
+}
+.group-kind {
+  margin: 0.45rem 0 0.2rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+.view-cube {
+  position: absolute;
+  right: 0.8rem;
+  bottom: 0.8rem;
+  width: 5.6rem;
+  height: 5.6rem;
+  transform-style: preserve-3d;
+  z-index: 4;
+  pointer-events: none;
+}
+.cube-face {
+  pointer-events: auto;
+  position: absolute;
+  inset: 1.15rem;
+  padding: 0;
+  border-radius: 4px;
+  background: rgba(24, 32, 28, 0.88);
+  font-size: 0.78rem;
+}
+.cube-face.front { transform: translateZ(1.65rem); }
+.cube-face.back { transform: rotateY(180deg) translateZ(1.65rem); }
+.cube-face.right { transform: rotateY(90deg) translateZ(1.65rem); }
+.cube-face.left { transform: rotateY(-90deg) translateZ(1.65rem); }
+.cube-face.top { transform: rotateX(90deg) translateZ(1.65rem); }
+.cube-face.bottom { transform: rotateX(-90deg) translateZ(1.65rem); }
 .preview-canvas {
   flex: 1;
   min-height: 0;

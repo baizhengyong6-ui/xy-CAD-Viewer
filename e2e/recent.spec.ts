@@ -25,7 +25,7 @@ test('reopens SolidWorks and Revit files from recent files', async ({ page }) =>
   await expect(page.getByTestId('file-name')).toContainText('office_layout_2024.rvt')
   await expect(page.getByTestId('model3d-canvas')).toBeVisible()
   await page.getByTestId('file-input').setInputFiles('public/samples/native/lego_brick.slddrw')
-  await expect(page.getByTestId('preview-image')).toBeVisible()
+  await expect(page.getByTestId('drawing2d-canvas')).toBeVisible()
 
   await page.reload()
   await page.getByTestId('recent-item').filter({ hasText: 'nist_ftc_06.sldprt' }).click()
@@ -40,7 +40,7 @@ test('reopens SolidWorks and Revit files from recent files', async ({ page }) =>
 
   await page.getByTestId('recent-item').filter({ hasText: 'lego_brick.slddrw' }).click()
   await expect(page.getByTestId('file-name')).toContainText('lego_brick.slddrw')
-  await expect(page.getByTestId('preview-image')).toBeVisible()
+  await expect(page.getByTestId('drawing2d-canvas')).toBeVisible()
   await expect(page.locator('.toast')).toHaveCount(0)
 })
 

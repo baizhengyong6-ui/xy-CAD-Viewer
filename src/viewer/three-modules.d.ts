@@ -16,6 +16,10 @@ declare module 'three' {
     sub(v: Vector3): this
     multiplyScalar(n: number): this
     length(): number
+    distanceTo(v: Vector3): number
+    project(camera: PerspectiveCamera): this
+    applyMatrix4(matrix: unknown): this
+    setFromMatrixPosition(matrix: unknown): this
   }
   export class Color {
     r: number
@@ -30,13 +34,31 @@ declare module 'three' {
     setFromObject(object: Object3D): this
     getSize(target: Vector3): Vector3
     getCenter(target: Vector3): Vector3
+    min: Vector3
+    max: Vector3
+  }
+  export class Plane {
+    constructor(normal?: Vector3, constant?: number)
+    setFromNormalAndCoplanarPoint(normal: Vector3, point: Vector3): this
   }
   export class Object3D {
+    name: string
+    visible: boolean
+    userData: Record<string, unknown>
+    children: Object3D[]
+    parent: Object3D | null
+    matrixWorld: unknown
     traverse(callback: (object: Object3D) => void): void
+    updateMatrixWorld(force?: boolean): void
+    lookAt(x: number | Vector3, y?: number, z?: number): void
   }
   export class BufferAttribute {
     constructor(array: ArrayLike<number>, itemSize: number)
     count: number
+    array: ArrayLike<number>
+    getX(index: number): number
+    getY(index: number): number
+    getZ(index: number): number
   }
   export class BufferGeometry {
     setAttribute(name: string, attribute: BufferAttribute): this
@@ -45,16 +67,26 @@ declare module 'three' {
     getAttribute(name: string): BufferAttribute
     computeVertexNormals(): void
     dispose(): void
+    applyMatrix4(matrix: unknown): this
+    clone(): BufferGeometry
   }
   export class BoxGeometry extends BufferGeometry {
     constructor(width?: number, height?: number, depth?: number)
   }
+  export class PlaneGeometry extends BufferGeometry {
+    constructor(width?: number, height?: number)
+  }
   export class Material {
     side: number
+    clippingPlanes: Plane[] | null
+    clipShadows: boolean
     dispose(): void
   }
   export class MeshStandardMaterial extends Material {
     color: Color
+    wireframe: boolean
+    metalness: number
+    roughness: number
     constructor(params?: Record<string, unknown>)
   }
   export class Mesh extends Object3D {
@@ -67,12 +99,18 @@ declare module 'three' {
   export class Scene extends Object3D {
     add(object: Object3D): this
     remove(object: Object3D): this
-    children: Object3D[]
+  }
+  export class Group extends Object3D {
+    add(object: Object3D): this
   }
   export class SphereGeometry extends BufferGeometry {
     constructor(radius: number, widthSegments?: number, heightSegments?: number)
   }
   export class MeshBasicMaterial extends Material {
+    color: Color
+    transparent: boolean
+    opacity: number
+    depthWrite: boolean
     constructor(params?: Record<string, unknown>)
   }
   export class LineBasicMaterial extends Material {
@@ -87,11 +125,16 @@ declare module 'three' {
     aspect: number
     near: number
     far: number
+    fov: number
     position: Vector3
+    up: Vector3
     constructor(fov?: number, aspect?: number, near?: number, far?: number)
     updateProjectionMatrix(): void
+    lookAt(x: number | Vector3, y?: number, z?: number): void
   }
   export class WebGLRenderer {
+    localClippingEnabled: boolean
+    clippingPlanes: Plane[]
     constructor(params?: Record<string, unknown>)
     setPixelRatio(value: number): void
     setClearColor(color: number, alpha: number): void
@@ -111,7 +154,7 @@ declare module 'three' {
   }
   export class Raycaster {
     setFromCamera(coords: Vector2, camera: PerspectiveCamera): void
-    intersectObject(object: Object3D, recursive?: boolean): Array<{ point: Vector3 }>
+    intersectObject(object: Object3D, recursive?: boolean): Array<{ point: Vector3; object: Object3D }>
   }
   export const MOUSE: { ROTATE: number; PAN: number; DOLLY: number }
   export const TOUCH: { ROTATE: number; DOLLY_PAN: number }

@@ -9,6 +9,20 @@ export function prepareModelScene(root: THREE.Object3D): void {
     const mesh = object as THREE.Mesh
     if (!mesh.isMesh || !mesh.geometry) return
     if (!mesh.geometry.getAttribute('normal')) mesh.geometry.computeVertexNormals()
+    const extras = mesh.userData as { entityIndex?: number | string; ifcType?: string }
+    if (extras.entityIndex !== undefined) mesh.userData.entityIndex = Number(extras.entityIndex)
+    if (typeof mesh.userData.entityIndex !== 'number' || Number.isNaN(mesh.userData.entityIndex as number)) {
+      let parent = mesh.parent
+      while (parent) {
+        const value = parent.userData?.entityIndex
+        if (value !== undefined && Number.isFinite(Number(value))) {
+          mesh.userData.entityIndex = Number(value)
+          mesh.userData.ifcType = parent.userData.ifcType
+          break
+        }
+        parent = parent.parent
+      }
+    }
     const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
     for (const material of materials) prepareMaterial(material)
   })
