@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { preventMiddleAutoscroll } from './input/middlePan'
 import { formatChord, isTypingTarget, matchShortcut, SHORTCUT_HINTS, type ShortcutAction } from './input/shortcuts'
 import { filterLayers } from './session/layers'
 import { acceptAttribute } from './formats/extensions'
@@ -47,6 +48,7 @@ function onPreviewWheel(event: WheelEvent): void {
 }
 
 function onPreviewPointerDown(event: PointerEvent): void {
+  preventMiddleAutoscroll(event)
   previewDrag.value = {
     x: event.clientX,
     y: event.clientY,
@@ -54,6 +56,10 @@ function onPreviewPointerDown(event: PointerEvent): void {
     oy: previewOffset.value.y,
   }
   ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+}
+
+function onPreviewAuxClick(event: MouseEvent): void {
+  preventMiddleAutoscroll(event)
 }
 
 function onPreviewPointerMove(event: PointerEvent): void {
@@ -712,6 +718,7 @@ function openedLabel(openedAt: number): string {
           @pointermove="onPreviewPointerMove"
           @pointerup="onPreviewPointerUp"
           @pointercancel="onPreviewPointerUp"
+          @auxclick="onPreviewAuxClick"
         >
           <p class="preview-banner" data-testid="preview-banner">{{ cad.state.preview.banner }}</p>
           <div class="preview-canvas">

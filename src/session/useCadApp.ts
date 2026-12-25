@@ -32,6 +32,7 @@ import { createDefaultDwgParser } from '../dwg/active'
 import { fileKind } from '../formats/extensions'
 import { inspectNativeFile, NativePreviewError } from '../formats/preview'
 import { i18n } from '../i18n'
+import { installMiddlePanGuard, keepMiddleButtonPan } from '../input/middlePan'
 import { buildMeasurementCsv, measurementCsvFilename, measurementUnitLabel } from '../measure/csv'
 import {
   formatAngle,
@@ -247,6 +248,7 @@ export function useCadApp() {
 
   let toolToken = 0
   let stopMeasure: (() => void) | null = null
+  let stopMiddlePan: (() => void) | null = null
   let layerListener: ((payload: { layers: LayerRow[] }) => void) | null = null
   let boundLayerStore: { events: { changed: { removeEventListener(listener: (payload: { layers: LayerRow[] }) => void): void } } } | null = null
   let selectionListener: (() => void) | null = null
@@ -666,6 +668,7 @@ export function useCadApp() {
       }
       state.viewReady = true
       setNavigation('select')
+      keepMiddleButtonPan(view())
       if (remember) await rememberOpened(name, size, cacheCopy, path)
       return true
     } catch (error) {
@@ -773,6 +776,7 @@ export function useCadApp() {
     syncDocumentUi()
     state.viewReady = true
     setNavigation('select')
+    keepMiddleButtonPan(view())
   }
 
   async function closeTab(id: string): Promise<void> {
@@ -838,6 +842,7 @@ export function useCadApp() {
   function setNavigation(tool: 'select' | 'pan'): void {
     const current = view()
     if (current) current.mode = tool === 'pan' ? AcEdViewMode.PAN : AcEdViewMode.SELECTION
+    keepMiddleButtonPan(current)
     state.tool = tool
   }
 
@@ -931,6 +936,9 @@ export function useCadApp() {
       webworkerFileUrls: { dwgParser, mtextRender: mtext },
     })
     configureTouchSnap(view(), () => state.snapEnabled && !state.snapSuspended)
+    keepMiddleButtonPan(view())
+    stopMiddlePan?.()
+    stopMiddlePan = installMiddlePanGuard(host, () => keepMiddleButtonPan(view()))
     applySnap(false)
     await AcApDocManager.instance.loadDefaultFonts(['simsun'])
     stopMeasure = subscribeMeasurements(() => refreshMeasurements())
@@ -1128,6 +1136,7 @@ export function useCadApp() {
 
   onBeforeUnmount(() => {
     stopMeasure?.()
+    stopMiddlePan?.()
     unbindLayers()
     for (const session of previewSessions.values()) {
       if (session.url) URL.revokeObjectURL(session.url)
@@ -1210,6 +1219,8 @@ export function useCadApp() {
       state.activeLayoutId = btrId
       notifyMeasurementLayoutChanged()
       current.zoomToFitDrawing(undefined, btrId)
+      if (state.tool === 'pan') current.mode = AcEdViewMode.PAN
+      keepMiddleButtonPan(current)
       refreshMeasurements()
     },
     zoomExtents() {
