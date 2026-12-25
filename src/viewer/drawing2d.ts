@@ -132,9 +132,9 @@ export class Drawing2dViewer {
       ctx.fillText(view.label, label.x, label.y - 4)
     }
     ctx.fillStyle = '#1c241e'
-    ctx.font = '11px "Lantu Sans", sans-serif'
     for (const item of [...sheet.dimensions, ...sheet.labels]) {
       const at = map(item.x, item.y)
+      ctx.font = item.text.length > 16 ? '9px "Lantu Sans", sans-serif' : '11px "Lantu Sans", sans-serif'
       ctx.fillText(item.text, at.x, at.y)
     }
     ctx.fillStyle = '#1a1a1a'

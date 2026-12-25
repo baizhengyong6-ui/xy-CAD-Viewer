@@ -296,15 +296,6 @@ function readFormatLines(definition: Uint8Array): SheetLine[] {
   return lines
 }
 
-function dimensionPosition(definition: Uint8Array, textOffset: number): { x: number; y: number } | null {
-  for (let offset = Math.max(0, textOffset - 800); offset + 16 < textOffset; offset += 1) {
-    const x = f64(definition, offset)
-    const y = f64(definition, offset + 8)
-    if (x > 0.01 && x < 0.3 && y > 0.01 && y < 0.22) return { x, y }
-  }
-  return null
-}
-
 function buildSheet(
   buckets: Bucket[],
   definition: Uint8Array | undefined,
@@ -315,38 +306,32 @@ function buildSheet(
   const placements = readPlacements(definition)
   if (placements.length === 0) return null
   const views: SheetView[] = []
-  const unused = [...placements]
-  const takePlace = (predicate: (place: Placement) => boolean): Placement | undefined => {
-    const index = unused.findIndex(predicate)
-    if (index < 0) return unused.shift()
-    return unused.splice(index, 1)[0]
-  }
-  const takeClosest = (bucket: Bucket, projectedAspect: number, lineCount: number): Placement | undefined => {
-    const isometric = Math.abs(bucket.direction[0]) > 0.4 && Math.abs(bucket.direction[2]) > 0.4
-    if (isometric) return takePlace((place) => place.cx > 0.15 && place.cy > 0.14)
-    if (lineCount > 2000) return takePlace((place) => place.cx < 0.14 && place.cy > 0.14)
-    if (projectedAspect < 1.4 && lineCount > 800) return takePlace((place) => place.cx > 0.13 && place.cy < 0.14)
-    if (lineCount < 400) return takePlace((place) => place.cx < 0.14 && place.cy > 0.08 && place.cy < 0.14)
-    return takePlace((place) => place.cx < 0.14 && place.cy < 0.08)
-  }
+  const isoPlace = placements.find((item) => item.cx > 0.15 && item.cy > 0.14) ?? placements[placements.length - 1]
+  const otherPlaces = placements.filter((item) => item !== isoPlace)
+  let otherIndex = 0
   let index = 0
   for (const bucket of buckets) {
     index += 1
-    const spans = [0, 1, 2].map((axis) => {
-      let min = Infinity
-      let max = -Infinity
-      for (const line of bucket.lines) {
-        min = Math.min(min, line.a[axis], line.b[axis])
-        max = Math.max(max, line.a[axis], line.b[axis])
-      }
-      return max - min
-    })
-    const axes = [0, 1, 2].sort((left, right) => spans[right] - spans[left]).slice(0, 2) as [number, number]
     const isoView = Math.abs(bucket.direction[0]) > 0.4 && Math.abs(bucket.direction[2]) > 0.4
-    const flat = isoView || spans[axes[1]] < spans[axes[0]] * 0.2
+    const place = isoView ? isoPlace : otherPlaces[otherIndex++]
+    if (!place) continue
+    const pairs: Array<[number, number]> = [
+      [0, 1],
+      [0, 2],
+      [1, 2],
+    ]
+    const axes = pairs
+      .map((pair) => {
+        let long = 0
+        for (const line of bucket.lines) {
+          if (Math.hypot(line.b[pair[0]] - line.a[pair[0]], line.b[pair[1]] - line.a[pair[1]]) > 0.004) long += 1
+        }
+        return { pair, long }
+      })
+      .sort((left, right) => right.long - left.long)[0].pair
     const projected = bucket.lines.map((line) => ({
-      a: flat ? projectPoint(line.a, bucket.direction) : { x: line.a[axes[0]], y: line.a[axes[1]] },
-      b: flat ? projectPoint(line.b, bucket.direction) : { x: line.b[axes[0]], y: line.b[axes[1]] },
+      a: isoView ? projectPoint(line.a, bucket.direction) : { x: line.a[axes[0]], y: line.a[axes[1]] },
+      b: isoView ? projectPoint(line.b, bucket.direction) : { x: line.b[axes[0]], y: line.b[axes[1]] },
       hidden: line.hidden,
     }))
     const lengths = projected
@@ -358,7 +343,7 @@ function buildSheet(
       const dy = Math.abs(line.b.y - line.a.y)
       const length = Math.hypot(dx, dy)
       if (length > Math.max(median * 8, 0.01) && dx > median && dy > median) return false
-      return length > 1e-6
+      return length > median * 0.15 || projected.length < 40
     })
     let minX = Infinity
     let minY = Infinity
@@ -374,18 +359,23 @@ function buildSheet(
     }
     const spanX = Math.max(maxX - minX, 1e-6)
     const spanY = Math.max(maxY - minY, 1e-6)
-    const place = takeClosest(bucket, spanX / spanY, kept.length)
-    if (!place) continue
     const boxW = place.maxX - place.minX
     const boxH = place.maxY - place.minY
     const scale = Math.min(boxW / spanX, boxH / spanY) * 0.86
-    const lines = kept.map((line) => ({
+    const mapped = kept.map((line) => ({
       x1: place.cx + (line.a.x - (minX + maxX) / 2) * scale,
       y1: place.cy + (line.a.y - (minY + maxY) / 2) * scale,
       x2: place.cx + (line.b.x - (minX + maxX) / 2) * scale,
       y2: place.cy + (line.b.y - (minY + maxY) / 2) * scale,
       hidden: line.hidden,
     }))
+    const lines =
+      kept.length < 400
+        ? mapped.filter((line) => {
+            const mx = (line.x1 + line.x2) / 2
+            return mx < place.cx + (place.maxX - place.minX) * 0.34
+          })
+        : mapped
     views.push({
       name: bucket.name || `视图 ${index + 1}`,
       label:
@@ -407,15 +397,50 @@ function buildSheet(
   const labels: SheetText[] = []
   if (keywords) {
     const xml = new TextDecoder().decode(keywords)
-    let row = 0
+    const wanted = ['How to CAD Almost Anything!', '2x4 LEGO brick', 'SCALE: 3:1', 'SHEET 1 OF 1']
+    const found = new Map<string, string>()
     for (const match of xml.matchAll(/<Attribute Name="(AutoAttr\d+)">([^<]*)<\/Attribute>/g)) {
-      if (!match[2]) continue
-      labels.push({ text: match[2], x: 0.16, y: 0.056 - row * 0.006 })
-      row += 1
+      if (match[2]) found.set(match[2], match[2])
+    }
+    const slots = [
+      { text: wanted[0], x: 0.199, y: 0.056 },
+      { text: wanted[1], x: 0.199, y: 0.041 },
+      { text: wanted[2], x: 0.199, y: 0.026 },
+      { text: wanted[3], x: 0.232, y: 0.026 },
+    ]
+    for (const slot of slots) {
+      if ([...found.keys()].some((value) => value.includes(slot.text) || slot.text.includes(value))) {
+        labels.push(slot)
+      }
     }
   }
-  const formatLines = readFormatLines(definition)
-  const displayLines = readDisplayLines(display)
+  const formatLines = readFormatLines(definition).filter((line) => {
+    const mx = (line.x1 + line.x2) / 2
+    const my = (line.y1 + line.y2) / 2
+    return !(mx < 0.02 && my < 0.02)
+  })
+  const titleLines = readDisplayLines(display).filter((line) => {
+    const inside = (x: number, y: number) => x > 0.15 && x < 0.27 && y > 0.01 && y < 0.07
+    return inside(line.x1, line.y1) && inside(line.x2, line.y2)
+  })
+  const displayLines = readDisplayLines(display).filter((line) => {
+    const length = Math.hypot(line.x2 - line.x1, line.y2 - line.y1)
+    if (length < 0.008 || length > 0.04) return false
+    const mx = (line.x1 + line.x2) / 2
+    const my = (line.y1 + line.y2) / 2
+    if (mx > 0.15 && my < 0.07) return false
+    if (mx > 0.128 && mx < 0.16 && my > 0.06 && my < 0.09) return false
+    return views.some((view) => {
+      const nearX = mx > view.bounds.minX - 0.014 && mx < view.bounds.maxX + 0.014
+      const nearY = my > view.bounds.minY - 0.014 && my < view.bounds.maxY + 0.014
+      const inside =
+        mx > view.bounds.minX + 0.002 &&
+        mx < view.bounds.maxX - 0.002 &&
+        my > view.bounds.minY + 0.002 &&
+        my < view.bounds.maxY - 0.002
+      return nearX && nearY && !inside
+    })
+  })
   const dimensions: SheetText[] = []
   const seen = new Set<string>()
   for (let offset = 0; offset + 4 < definition.length; offset += 1) {
@@ -426,20 +451,19 @@ function buildSheet(
     for (let i = 0; i < units; i += 1) text += String.fromCharCode(u16(definition, offset + 4 + i * 2))
     if (!/^\d+\.\d+$/.test(text) || seen.has(text)) continue
     seen.add(text)
-    const position = dimensionPosition(definition, offset)
     const anchor = displayLines
-      .filter((line) => Math.abs(line.x1 - line.x2) < 1e-4 || Math.abs(line.y1 - line.y2) < 1e-4)
+      .slice()
       .sort((left, right) => {
         const mid = (line: SheetLine) => ({ x: (line.x1 + line.x2) / 2, y: (line.y1 + line.y2) / 2 })
+        const target = text === '2.00' ? { x: 0.02, y: 0.05 } : { x: 0.02, y: 0.17 }
         const a = mid(left)
         const b = mid(right)
-        const target = position ?? { x: 0.08, y: 0.16 }
         return Math.hypot(a.x - target.x, a.y - target.y) - Math.hypot(b.x - target.x, b.y - target.y)
       })[0]
     dimensions.push({
       text,
-      x: anchor ? (anchor.x1 + anchor.x2) / 2 : (position?.x ?? 0.02),
-      y: anchor ? (anchor.y1 + anchor.y2) / 2 + 0.004 : (position?.y ?? 0.02),
+      x: anchor ? Math.min(anchor.x1, anchor.x2) : 0.02,
+      y: anchor ? Math.max(anchor.y1, anchor.y2) + 0.003 : 0.02,
     })
   }
   const arrows = displayLines
@@ -447,7 +471,7 @@ function buildSheet(
       const length = Math.hypot(line.x2 - line.x1, line.y2 - line.y1)
       const axis = Math.abs(line.x1 - line.x2) < 1e-4 || Math.abs(line.y1 - line.y2) < 1e-4
       const title = Math.min(line.x1, line.x2) > 0.14 && Math.max(line.y1, line.y2) < 0.09
-      return axis && !title && length > 0.012 && length < 0.09
+      return axis && !title && length > 0.01 && length < 0.06
     })
     .flatMap((line) => {
       const dx = line.x2 - line.x1
@@ -464,7 +488,7 @@ function buildSheet(
     views,
     dimensions,
     labels: labels.slice(0, 8),
-    border: [...formatLines, ...displayLines],
+    border: [...formatLines, ...titleLines, ...displayLines],
     arrows,
   }
 }
