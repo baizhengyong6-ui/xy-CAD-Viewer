@@ -1,10 +1,10 @@
 /** CAD drawings the existing LibreDWG / DXF path can parse. */
 export const CAD_EXTENSIONS = ['dwg', 'dxf'] as const
 
-/** Native SolidWorks containers. Geometry is proprietary; we only read the embedded preview. */
+/** Native SolidWorks containers. Parts and assemblies can yield a display mesh. */
 export const SOLIDWORKS_EXTENSIONS = ['sldprt', 'sldasm', 'slddrw'] as const
 
-/** Native Revit containers. Geometry is proprietary; we only read the embedded preview. */
+/** Native Revit containers. Supported releases can yield reconstructed 3D geometry. */
 export const REVIT_EXTENSIONS = ['rvt', 'rfa', 'rte'] as const
 
 export const PREVIEW_EXTENSIONS = [...SOLIDWORKS_EXTENSIONS, ...REVIT_EXTENSIONS] as const

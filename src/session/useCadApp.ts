@@ -39,6 +39,11 @@ import { onBeforeUnmount, reactive } from 'vue'
 import { createDefaultDwgParser } from '../dwg/active'
 import { fileKind } from '../formats/extensions'
 import { inspectNativeFile, NativePreviewError } from '../formats/preview'
+import { parseSolidWorksMesh } from '../formats/solidworksMesh'
+import { glbTriangleCount, parseRevitGeometry } from '../formats/revitMesh'
+import type { TriangleMesh } from '../formats/mesh'
+import { Model3dViewer } from '../viewer/model3d'
+import { angle3, distance3, formatPoint3, polygonArea3, type Point3 } from '../measure/mesh'
 import { i18n } from '../i18n'
 import { installMiddlePanGuard, keepMiddleButtonPan } from '../input/middlePan'
 import { buildMeasurementCsv, measurementCsvFilename, measurementUnitLabel } from '../measure/csv'
@@ -141,7 +146,12 @@ export const SAMPLE_FILES = [
   { id: 'libredwg-line', file: 'dwg/libredwg-line-r2004.dwg', label: 'samples.libredwgLine' },
   { id: 'libredwg-text', file: 'dwg/libredwg-text-r2004.dwg', label: 'samples.libredwgText' },
   { id: 'nist-sldprt', file: 'native/nist_ftc_06.sldprt', label: 'samples.solidworks' },
-  { id: 'empty-rfa', file: 'native/empty.rfa', label: 'samples.revit' },
+  { id: 'nist-sldasm', file: 'native/nist_mtc_box.sldasm', label: 'samples.solidworksAsm' },
+  { id: 'lego-slddrw', file: 'native/lego_brick.slddrw', label: 'samples.solidworksDrw' },
+  { id: 'office-rvt', file: 'native/office_layout_2024.rvt', label: 'samples.revitProject' },
+  { id: 'bimo-rfa', file: 'native/bimo_evaporator_2025.rfa', label: 'samples.revit' },
+  { id: 'bimo-rte', file: 'native/bimo_hvac_2025.rte', label: 'samples.revitTemplate' },
+  { id: 'empty-rfa', file: 'native/empty.rfa', label: 'samples.revitEmpty' },
 ] as const
 
 export interface PreviewView {
@@ -152,6 +162,12 @@ export interface PreviewView {
   metadata: PropertyRow[]
 }
 
+export interface ModelView {
+  banner: string
+  metadata: PropertyRow[]
+  triangles: number
+}
+
 interface PreviewSession {
   id: string
   name: string
@@ -160,6 +176,17 @@ interface PreviewSession {
   missing: boolean
   banner: string
   metadata: PropertyRow[]
+}
+
+interface ModelSession {
+  id: string
+  name: string
+  banner: string
+  metadata: PropertyRow[]
+  triangles: number
+  mesh: TriangleMesh | null
+  glb: Uint8Array | null
+  measurements: MeasureRow[]
 }
 
 function translate(key: string, params?: Record<string, unknown>): string {
@@ -226,6 +253,7 @@ export function useCadApp() {
     progress: 0,
     hasDrawing: false,
     preview: null as PreviewView | null,
+    model: null as ModelView | null,
     viewReady: false,
     fileName: '',
     tabs: [] as TabModel[],
@@ -268,6 +296,11 @@ export function useCadApp() {
   const layerVisibilitySnapshots = new Map<string, LayerVisibilityMap>()
   const previewSessions = new Map<string, PreviewSession>()
   const previewOrder: string[] = []
+  const modelSessions = new Map<string, ModelSession>()
+  const modelOrder: string[] = []
+  let modelViewer: Model3dViewer | null = null
+  let modelHost: HTMLElement | null = null
+  let modelPickWait: ((point: Point3 | null) => void) | null = null
 
   function mobileTabs(): boolean {
     if (isMobileShell()) return true
@@ -321,6 +354,7 @@ export function useCadApp() {
   }
 
   function drawingUnits(): number {
+    if (state.model) return 6
     try {
       return AcApDocManager.instance.curDocument.database.insunits ?? 0
     } catch {
@@ -347,6 +381,11 @@ export function useCadApp() {
 
   function refreshMeasurements(): void {
     const current = view()
+    if (state.model) {
+      const session = modelSessions.get(state.activeTabId)
+      state.measurements = session ? [...session.measurements] : []
+      return
+    }
     if (state.preview || !current || !state.hasDrawing) {
       state.measurements = []
       return
@@ -467,12 +506,64 @@ export function useCadApp() {
       .map((session) => ({ id: session.id, name: session.name }))
   }
 
+  function modelTabs(): TabModel[] {
+    return modelOrder
+      .map((id) => modelSessions.get(id))
+      .filter((session): session is ModelSession => Boolean(session))
+      .map((session) => ({ id: session.id, name: session.name }))
+  }
+
   function openTabCount(): number {
-    return openDocuments().length + previewSessions.size
+    return openDocuments().length + previewSessions.size + modelSessions.size
+  }
+
+  function disposeModelViewer(): void {
+    modelPickWait?.(null)
+    modelPickWait = null
+    modelViewer?.dispose()
+    modelViewer = null
+  }
+
+  async function ensureModelViewer(): Promise<Model3dViewer | null> {
+    if (!modelHost) return null
+    if (!modelViewer) modelViewer = new Model3dViewer(modelHost)
+    return modelViewer
+  }
+
+  async function showModel(session: ModelSession): Promise<void> {
+    cancelTool()
+    state.preview = null
+    state.model = {
+      banner: session.banner,
+      metadata: session.metadata,
+      triangles: session.triangles,
+    }
+    state.fileName = session.name
+    state.activeTabId = session.id
+    state.hasDrawing = false
+    state.viewReady = false
+    state.layouts = []
+    state.activeLayoutId = ''
+    state.properties = session.metadata
+    state.selectionCount = 0
+    state.measurements = [...session.measurements]
+    state.layers = []
+    unbindLayers()
+    rebuildTabs()
+    await Promise.resolve()
+    const viewer = await ensureModelViewer()
+    if (!viewer) return
+    if (session.mesh) viewer.showMesh(session.mesh)
+    else if (session.glb) session.triangles = await viewer.showGlb(session.glb)
+    viewer.fit()
+    state.viewReady = true
+    if (state.model) state.model.triangles = session.triangles
   }
 
   function showPreview(session: PreviewSession): void {
     cancelTool()
+    disposeModelViewer()
+    state.model = null
     state.preview = {
       url: session.url,
       mime: session.mime,
@@ -496,11 +587,22 @@ export function useCadApp() {
 
   function rebuildTabs(): void {
     const docs = openDocuments()
-    state.tabs = [...docs.map((doc) => ({ id: tabIdFor(doc), name: doc.fileName })), ...previewTabs()]
+    state.tabs = [
+      ...docs.map((doc) => ({ id: tabIdFor(doc), name: doc.fileName })),
+      ...modelTabs(),
+      ...previewTabs(),
+    ]
   }
 
   function syncDocumentUi(): void {
     rebuildTabs()
+    if (state.model && modelSessions.has(state.activeTabId)) {
+      const session = modelSessions.get(state.activeTabId)
+      if (session) {
+        void showModel(session)
+        return
+      }
+    }
     if (state.preview && previewSessions.has(state.activeTabId)) {
       const session = previewSessions.get(state.activeTabId)
       if (session) {
@@ -508,6 +610,8 @@ export function useCadApp() {
         return
       }
     }
+    disposeModelViewer()
+    state.model = null
     state.preview = null
     let currentName = ''
     let currentId = ''
@@ -569,6 +673,11 @@ export function useCadApp() {
   }
 
   function refreshProperties(): void {
+    if (state.model) {
+      state.properties = state.model.metadata
+      state.selectionCount = 0
+      return
+    }
     if (state.preview) {
       state.properties = state.preview.metadata
       state.selectionCount = 0
@@ -678,6 +787,8 @@ export function useCadApp() {
         state.error = translate('errors.open')
         return false
       }
+      disposeModelViewer()
+      state.model = null
       state.preview = null
       syncDocumentUi()
       const opened = view()
@@ -727,6 +838,33 @@ export function useCadApp() {
         key: 'kind',
         value: translate(inspected.kind === 'solidworks' ? 'preview.solidworks' : 'preview.revit'),
       })
+
+      const geometry = await readNativeGeometry(name, data, inspected.kind)
+      if (geometry.mesh || geometry.glb) {
+        const triangles = geometry.mesh?.triangleCount ?? (geometry.glb ? glbTriangleCount(geometry.glb) : 0)
+        if (triangles > 0) {
+          metadata.push({ key: 'geometry', value: translate('model.triangles', { count: triangles }) })
+          const session: ModelSession = {
+            id: `model-${tabSequence}`,
+            name,
+            banner: translate(inspected.kind === 'solidworks' ? 'model.solidworksBanner' : 'model.revitBanner'),
+            metadata,
+            triangles,
+            mesh: geometry.mesh,
+            glb: geometry.glb,
+            measurements: [],
+          }
+          tabSequence += 1
+          modelSessions.set(session.id, session)
+          modelOrder.push(session.id)
+          await showModel(session)
+          if (remember) await rememberOpened(name, data.byteLength, cloneDrawingBytes(data), path)
+          return true
+        }
+      }
+      const fallback = geometry.reason
+        ? translate('preview.fallback', { reason: geometry.reason })
+        : translate(inspected.preview ? 'preview.banner' : 'preview.missingBanner')
       let url: string | null = null
       let mime = ''
       if (inspected.preview) {
@@ -740,7 +878,7 @@ export function useCadApp() {
         url,
         mime,
         missing: !inspected.preview,
-        banner: translate(inspected.preview ? 'preview.banner' : 'preview.missingBanner'),
+        banner: fallback,
         metadata,
       }
       tabSequence += 1
@@ -765,9 +903,37 @@ export function useCadApp() {
     }
   }
 
+  async function readNativeGeometry(
+    name: string,
+    data: ArrayBuffer,
+    kind: 'solidworks' | 'revit',
+  ): Promise<{ mesh: TriangleMesh | null; glb: Uint8Array | null; reason: string | null }> {
+    if (kind === 'solidworks') {
+      const parsed = parseSolidWorksMesh(name, data)
+      if (parsed.mesh) return { mesh: parsed.mesh, glb: null, reason: null }
+      if (parsed.reason === 'drawing') return { mesh: null, glb: null, reason: translate('preview.reasonDrawing') }
+      return {
+        mesh: null,
+        glb: null,
+        reason: translate('preview.reasonSolidWorks', { detail: parsed.reason ?? '' }),
+      }
+    }
+    const parsed = await parseRevitGeometry(data)
+    if (parsed.glb && glbTriangleCount(parsed.glb) > 0) {
+      return { mesh: null, glb: parsed.glb, reason: null }
+    }
+    return {
+      mesh: null,
+      glb: null,
+      reason: translate('preview.reasonRevit', { detail: parsed.reason ?? translate('preview.reasonNoMesh') }),
+    }
+  }
+
   function previewMetaValue(key: string, value: string): string {
     if (key === 'container' && value === 'ole') return translate('preview.ole')
     if (key === 'container' && value === 'solidworks-modern') return translate('preview.modern')
+    if (key === 'worksharing' && /^not enabled$/i.test(value)) return translate('preview.worksharingOff')
+    if (key === 'worksharing' && /^enabled$/i.test(value)) return translate('preview.worksharingOn')
     return value
   }
 
@@ -787,6 +953,12 @@ export function useCadApp() {
   }
 
   async function activateTab(id: string): Promise<void> {
+    const model = modelSessions.get(id)
+    if (model) {
+      state.showLayerMenu = false
+      await showModel(model)
+      return
+    }
     const preview = previewSessions.get(id)
     if (preview) {
       state.showLayerMenu = false
@@ -797,6 +969,8 @@ export function useCadApp() {
     if (!doc) return
     cancelTool()
     state.showLayerMenu = false
+    disposeModelViewer()
+    state.model = null
     state.preview = null
     const ok = await AcApDocManager.instance.activateDocument(doc)
     if (!ok) return
@@ -807,6 +981,32 @@ export function useCadApp() {
   }
 
   async function closeTab(id: string): Promise<void> {
+    const model = modelSessions.get(id)
+    if (model) {
+      state.showLayerMenu = false
+      modelSessions.delete(id)
+      const index = modelOrder.indexOf(id)
+      if (index >= 0) modelOrder.splice(index, 1)
+      if (state.activeTabId === id) {
+        disposeModelViewer()
+        state.model = null
+        const nextModel = modelOrder[Math.min(Math.max(index, 0), modelOrder.length - 1)]
+        const nextPreview = previewOrder[0]
+        const cad = openDocuments()[0]
+        if (nextModel && modelSessions.get(nextModel)) await showModel(modelSessions.get(nextModel)!)
+        else if (nextPreview && previewSessions.get(nextPreview)) showPreview(previewSessions.get(nextPreview)!)
+        else if (cad) await activateTab(tabIdFor(cad))
+        else {
+          state.fileName = ''
+          state.activeTabId = ''
+          state.viewReady = false
+          rebuildTabs()
+        }
+      } else {
+        rebuildTabs()
+      }
+      return
+    }
     const preview = previewSessions.get(id)
     if (preview) {
       state.showLayerMenu = false
@@ -838,7 +1038,10 @@ export function useCadApp() {
     await AcApDocManager.instance.closeDocument(doc)
     syncDocumentUi()
     if (state.hasDrawing) state.viewReady = true
-    else if (previewOrder.length > 0) {
+    else if (modelOrder.length > 0) {
+      const last = modelSessions.get(modelOrder[modelOrder.length - 1])
+      if (last) await showModel(last)
+    } else if (previewOrder.length > 0) {
       const last = previewSessions.get(previewOrder[previewOrder.length - 1])
       if (last) showPreview(last)
     }
@@ -898,11 +1101,19 @@ export function useCadApp() {
       // The viewer is not mounted yet.
     }
     setNavigation('select')
+    modelPickWait?.(null)
+    modelPickWait = null
+    modelViewer?.setPickHandler(null)
+    modelViewer?.clearMeasureMarks()
   }
 
   async function runTool(tool: ToolId): Promise<void> {
     if (state.preview) {
       state.error = translate('preview.cannotMeasure')
+      return
+    }
+    if (state.model) {
+      await runModelTool(tool)
       return
     }
     if (!state.hasDrawing) {
@@ -926,6 +1137,83 @@ export function useCadApp() {
     state.tool = tool
     applyCurrentDrawingAnnotationStyle()
     await runMeasureTool(tool, token)
+  }
+
+  async function runModelTool(tool: ToolId): Promise<void> {
+    if (tool === 'pan' || tool === 'select') {
+      state.tool = tool === 'pan' && state.tool === 'pan' ? 'select' : tool
+      modelViewer?.setPickHandler(null)
+      return
+    }
+    if (tool === 'arc') {
+      state.error = translate('model.arcUnsupported')
+      return
+    }
+    if (isMeasureTool(tool) && state.tool === tool) {
+      cancelTool()
+      return
+    }
+    const session = modelSessions.get(state.activeTabId)
+    if (!session || !modelViewer) return
+    const token = ++toolToken
+    state.tool = tool
+    const needed = tool === 'point' ? 1 : tool === 'distance' ? 2 : 3
+    while (toolToken === token && state.tool === tool) {
+      const points: Point3[] = []
+      for (let i = 0; i < needed; i += 1) {
+        const point = await waitModelPick()
+        if (!point || toolToken !== token) return
+        if (i === 0) modelViewer.clearMeasureMarks()
+        points.push(point)
+        modelViewer.setMeasureMarks(points)
+      }
+      if (points.length < needed) break
+      session.measurements.push(modelMeasureRow(tool, points, session.measurements.length + 1))
+      refreshMeasurements()
+    }
+    if (toolToken === token) {
+      state.tool = 'select'
+      modelViewer.setPickHandler(null)
+    }
+  }
+
+  function waitModelPick(): Promise<Point3 | null> {
+    return new Promise((resolve) => {
+      modelPickWait = resolve
+      modelViewer?.setPickHandler((point) => {
+        modelPickWait = null
+        modelViewer?.setPickHandler(null)
+        resolve(point)
+      })
+    })
+  }
+
+  function modelMeasureRow(tool: ToolId, points: Point3[], index: number): MeasureRow {
+    let drawing = ''
+    let scaled = ''
+    if (tool === 'distance') {
+      const raw = distance3(points[0], points[1])
+      drawing = formatLength(raw, displayOptions(false))
+      scaled = formatShownLength(raw)
+    } else if (tool === 'area') {
+      const raw = polygonArea3(points)
+      drawing = formatArea(raw, displayOptions(false))
+      scaled = formatShownArea(raw)
+    } else if (tool === 'angle') {
+      const raw = angle3(points[0], points[1], points[2])
+      drawing = `${raw.toFixed(state.precision)}°`
+      scaled = drawing
+    } else {
+      drawing = formatPoint3(points[0], state.precision)
+      scaled = drawing
+    }
+    return {
+      id: `model-${index}-${Date.now()}`,
+      type: tool,
+      drawing,
+      scaled,
+      copyText: `${translate(`measure.${tool}`)}  ${scaled}`,
+    }
   }
 
   async function runMeasureTool(tool: MeasureToolId, token: number): Promise<void> {
@@ -1137,6 +1425,20 @@ export function useCadApp() {
   }
 
   async function exportPng(): Promise<void> {
+    if (state.model && modelViewer) {
+      try {
+        const dataUrl = modelViewer.capturePng()
+        const stem = state.fileName.replace(/\.[^.]+$/, '')
+        const bytes = dataUrlToBytes(dataUrl)
+        if (isMobileShell()) await shareMobileFile('png', bytes, `${stem}.png`)
+        else if (isDesktopShell()) await saveExportFile('png', bytes, `${stem}.png`)
+        else downloadDataUrl(dataUrl, `${stem}.png`)
+      } catch (error) {
+        console.error(error)
+        state.error = translate('errors.export')
+      }
+      return
+    }
     const current = view()
     if (state.preview) {
       state.error = translate('preview.cannotExport')
@@ -1162,8 +1464,8 @@ export function useCadApp() {
 
   async function exportPdf(): Promise<void> {
     const current = view()
-    if (state.preview) {
-      state.error = translate('preview.cannotExport')
+    if (state.preview || state.model) {
+      state.error = translate(state.model ? 'model.cannotPdf' : 'preview.cannotExport')
       return
     }
     if (!current || !state.hasDrawing) {
@@ -1241,6 +1543,7 @@ export function useCadApp() {
     stopMeasure?.()
     stopMiddlePan?.()
     unbindLayers()
+    disposeModelViewer()
     for (const session of previewSessions.values()) {
       if (session.url) URL.revokeObjectURL(session.url)
     }
@@ -1326,10 +1629,21 @@ export function useCadApp() {
       keepMiddleButtonPan(current)
       refreshMeasurements()
     },
+    attachModelHost(host: HTMLElement | null) {
+      modelHost = host
+    },
     zoomExtents() {
+      if (state.model) {
+        modelViewer?.fit()
+        return
+      }
       view()?.zoomToFitDrawing()
     },
     zoomBy(factor: number) {
+      if (state.model) {
+        modelViewer?.zoomBy(factor)
+        return
+      }
       const current = view()
       if (!current) return
       const rect = current.container.getBoundingClientRect()
@@ -1340,12 +1654,24 @@ export function useCadApp() {
     isCommandActive,
     cancelTool,
     clearMeasurements() {
+      if (state.model) {
+        const session = modelSessions.get(state.activeTabId)
+        if (session) session.measurements = []
+        refreshMeasurements()
+        return
+      }
       const current = view()
       if (!current) return
       clearLayoutMeasurements(current)
       refreshMeasurements()
     },
     deleteMeasurement(id: string) {
+      if (state.model) {
+        const session = modelSessions.get(state.activeTabId)
+        if (session) session.measurements = session.measurements.filter((row) => row.id !== id)
+        refreshMeasurements()
+        return
+      }
       const current = view()
       if (!current) return
       removeMeasurement(current, id)

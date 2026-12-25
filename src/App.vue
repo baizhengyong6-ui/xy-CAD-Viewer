@@ -14,6 +14,7 @@ import type { PropertyRow } from './viewer/properties'
 
 const { t, locale } = useI18n()
 const host = ref<HTMLElement | null>(null)
+const modelHost = ref<HTMLElement | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 const dragging = ref(false)
 const scaleDraft = ref('1')
@@ -313,6 +314,7 @@ onMounted(async () => {
   applyCompact()
   query.addEventListener('change', applyCompact)
   if (host.value) await cad.mount(host.value)
+  cad.attachModelHost(modelHost.value)
 })
 
 function onResize(): void {
@@ -457,7 +459,7 @@ function openedLabel(openedAt: number): string {
             type="button"
             data-testid="layer-menu"
             :aria-expanded="cad.state.showLayerMenu"
-            :disabled="!cad.state.hasDrawing || Boolean(cad.state.preview)"
+            :disabled="!cad.state.hasDrawing || Boolean(cad.state.preview || cad.state.model)"
             @click.stop="cad.state.showLayerMenu = !cad.state.showLayerMenu"
           >
             {{ t('toolbar.layers') }}
@@ -726,7 +728,15 @@ function openedLabel(openedAt: number): string {
         data-testid="stage"
         :data-view-ready="cad.state.viewReady ? 'true' : 'false'"
       >
-        <div ref="host" class="host" data-testid="viewer-host" :class="{ hidden: Boolean(cad.state.preview) }" />
+        <div ref="host" class="host" data-testid="viewer-host" :class="{ hidden: Boolean(cad.state.preview || cad.state.model) }" />
+        <div
+          v-show="cad.state.model"
+          class="preview-stage"
+          data-testid="native-model"
+        >
+          <p class="preview-banner" data-testid="model-banner">{{ cad.state.model?.banner }}</p>
+          <div ref="modelHost" class="model-canvas" data-testid="model-canvas-host" />
+        </div>
         <div
           v-if="cad.state.preview"
           class="preview-stage"
@@ -751,7 +761,7 @@ function openedLabel(openedAt: number): string {
             <p v-else class="muted" data-testid="preview-missing">{{ t('preview.missing') }}</p>
           </div>
         </div>
-        <div v-if="!cad.state.hasDrawing && !cad.state.preview && !cad.state.opening" class="empty">
+        <div v-if="!cad.state.hasDrawing && !cad.state.preview && !cad.state.model && !cad.state.opening" class="empty">
           <h1>{{ t('empty.title') }}</h1>
           <p>{{ t('empty.body') }}</p>
           <div class="empty-actions">

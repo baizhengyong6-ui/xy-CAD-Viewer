@@ -138,7 +138,7 @@ test('wheel zoom still works after a middle-drag pan', async ({ page }) => {
 test('middle-drag pans a native preview image', async ({ page }) => {
   await page.goto('./')
   await page.getByTestId('open-samples').click()
-  await page.getByTestId('sample-nist-sldprt').click()
+  await page.getByTestId('sample-lego-slddrw').click()
   await expect(page.getByTestId('native-preview')).toBeVisible()
   const image = page.getByTestId('preview-image')
   await expect(image).toHaveAttribute('style', /translate\(0px, 0px\)/)
