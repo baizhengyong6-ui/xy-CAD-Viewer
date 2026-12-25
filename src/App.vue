@@ -267,6 +267,11 @@ function requestOpen(): void {
   else fileInput.value?.click()
 }
 
+async function openRecentEntry(entry: (typeof cad.state.recent)[number]): Promise<void> {
+  const opened = await cad.openRecent(entry)
+  if (!opened) requestOpen()
+}
+
 async function openAbout(): Promise<void> {
   showAbout.value = true
   if (!about.value) about.value = await fetchAppInfo()
@@ -680,8 +685,7 @@ function openedLabel(openedAt: number): string {
             <button
               type="button"
               data-testid="recent-item"
-              :disabled="!entry.stored"
-              @click="cad.openRecent(entry)"
+              @click="openRecentEntry(entry)"
             >
               {{ entry.name }}
               <small>{{ openedLabel(entry.openedAt) }} · {{ formatSize(entry.size) }}</small>

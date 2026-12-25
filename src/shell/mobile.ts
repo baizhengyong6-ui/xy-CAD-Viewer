@@ -46,7 +46,7 @@ async function openAndroidPath(name: string, path: string): Promise<void> {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`read ${response.status}`)
   const data = await response.arrayBuffer()
-  await window.openCadFile(name, data)
+  await window.openCadFile(name, data, path)
 }
 
 export async function openAndroidDrawing(): Promise<void> {
