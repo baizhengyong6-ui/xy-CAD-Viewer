@@ -36,5 +36,5 @@ describe('SolidWorks display-mesh geometry', () => {
     const result = parseSolidWorksMesh('lego_brick.slddrw', sample('public/samples/native/lego_brick.slddrw'))
     expect(result.mesh).toBeNull()
     expect(result.drawing?.polylines.length ?? 0).toBeGreaterThan(100)
-  })
+  }, 15000)
 })

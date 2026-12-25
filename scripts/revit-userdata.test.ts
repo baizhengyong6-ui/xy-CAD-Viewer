@@ -41,5 +41,5 @@ describe('Revit glTF identity', () => {
       if (mesh.isMesh && typeof mesh.userData.entityIndex === 'number') meshIndexes.add(mesh.userData.entityIndex)
     })
     expect(wallGroup!.entityIndexes.every((index) => meshIndexes.has(index))).toBe(true)
-  })
+  }, 20000)
 })

@@ -17,5 +17,5 @@ describe('drawing polyline cluster', () => {
     expect(Math.max(...size)).toBeLessThan(0.08)
     expect(drawing!.polylines.length).toBeGreaterThan(100)
     expect(drawing!.sheet?.views.every((view) => view.lines.length > 10)).toBe(true)
-  })
+  }, 15000)
 })

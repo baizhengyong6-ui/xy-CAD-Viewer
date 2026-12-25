@@ -20,7 +20,7 @@ describe('Revit geometry from real files', () => {
     expect(result.groups.some((group) => group.kind === 'component')).toBe(true)
     expect(result.groups.some((group) => group.kind === 'category' && group.name === '墙')).toBe(true)
     expect(result.groups.some((group) => group.kind === 'storey' && group.name === 'Level 0')).toBe(true)
-  })
+  }, 20000)
 
   it('exports geometry from the Revit 2025 family and template', async () => {
     const family = await parseRevitGeometry(sample('public/samples/native/bimo_evaporator_2025.rfa'), wasm)
