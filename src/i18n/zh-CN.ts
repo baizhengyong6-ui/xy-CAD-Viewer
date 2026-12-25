@@ -77,6 +77,7 @@ export default {
     title: '最近打开',
     empty: '还没有本地记录。打开过的文件会留在这台浏览器里。',
     unavailable: '文件太大，没有缓存，请重新选择。',
+    reselect: '本地没有这张图纸的副本，请重新选择文件。',
     remove: '移除',
     collapse: '收起最近文件',
     expand: '展开最近文件',
