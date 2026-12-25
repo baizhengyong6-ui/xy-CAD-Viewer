@@ -77,6 +77,7 @@ export default {
     title: 'Recent files',
     empty: 'Nothing saved yet. Files you open stay in this browser.',
     unavailable: 'Too large to cache. Choose the file again.',
+    reselect: 'This drawing is not cached locally. Choose the file again.',
     remove: 'Remove',
     collapse: 'Hide recent files',
     expand: 'Show recent files',

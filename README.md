@@ -20,7 +20,7 @@
 
 ## 功能
 
-- 打开本地 `.dwg` / `.dxf`：文件选择、拖放，以及写在 IndexedDB 里的最近文件。
+- 打开本地 `.dwg` / `.dxf`：文件选择、拖放，以及最近文件。浏览器把不超过约 30 MB 的图纸缓存在 IndexedDB 里；桌面版会记下原路径，下次从磁盘重新读取。缓存或路径都不可用时，会再次打开文件选择。
 - 打开 SolidWorks `.sldprt` / `.sldasm` / `.slddrw` 与 Revit `.rvt` / `.rfa` / `.rte`：读取内嵌预览图。SolidWorks 2015 年以后的专用容器和更早的 OLE 文件都能找预览；Revit 读取 `RevitPreview4.0` 和 `BasicFileInfo`。没有预览或文件损坏时给出中文说明，不会假装打开了完整模型。
 - 内置示例：直线、圆弧、多段线、填充、标注、块、中文文字、多图层和布局。
 - 滚轮缩放、全图、放大缩小；选择模式下中键平移，平移工具下左键拖动。触屏沿用内核的双指缩放和拖动。
@@ -181,6 +181,7 @@ DXF 由 `scripts/generate_samples.py` 生成，与本仓库一样按 GPL-3.0 授
 ```
 src/
   session/useCadApp.ts    界面状态：打开、图层、布局、测量、导出
+  storage/recent.ts       最近文件：缓存图纸字节，桌面另记原路径
   dwg/types.ts            可替换的 DWG 解析器接口
   dwg/libredwg.ts         默认实现：@mlightcad/libredwg-converter（GPL-3.0）
   dwg/active.ts           当前启用哪一个解析器
