@@ -99,7 +99,7 @@ export default {
     },
   },
   drawing: {
-    banner: '已从 SolidWorks 工程图读出缓存的视图边线，并按前视、上视、右视和轴测投影到白底图纸上。尺寸和注释文字若能读出，会列在图下方。这不是 SolidWorks 重新生成的完整工程图。',
+    banner: '工程图已按文件里保存的视图位置，把各视图自己的缓存边线放到原图纸坐标上。尺寸数字若能读出，会标在对应视图旁。图框目前只画出纸张边界，不是 SolidWorks 重新生成的完整图框。',
     edges: '{count} 条缓存边线',
   },
   preview: {
@@ -110,6 +110,8 @@ export default {
     reasonSolidWorks: 'SolidWorks 显示网格读取失败（{detail}）。',
     reasonRevit: 'Revit 几何读取失败或没有三角网格（{detail}）。',
     reasonNoMesh: '文件里没有可显示的三角网格',
+    reasonFamilyMesh: '族文件的预览里有外形，但分区中的族实体没有还原成可旋转网格',
+    reasonTemplateEmpty: '这个模板或项目没有读出实体构件，预览本身也几乎是空白图纸',
     missing: '这个文件没有内嵌预览图，因此无法显示模型。',
     cannotMeasure: '内嵌预览不能测量。请打开 DWG 或 DXF 图纸。',
     cannotExport: '内嵌预览不能按 CAD 视图导出。请打开 DWG 或 DXF 图纸后再导出。',

@@ -16,5 +16,6 @@ describe('drawing polyline cluster', () => {
     const size = bounds.max.map((value, index) => value - bounds.min[index])
     expect(Math.max(...size)).toBeLessThan(0.08)
     expect(drawing!.polylines.length).toBeGreaterThan(100)
+    expect(drawing!.sheet?.views.every((view) => view.lines.length > 10)).toBe(true)
   })
 })

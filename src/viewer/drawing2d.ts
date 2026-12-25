@@ -1,14 +1,4 @@
 import type { SolidWorksDrawing } from '../formats/solidworksDrawing'
-import { drawingBounds } from '../formats/solidworksDrawing'
-
-type ViewKind = 'top' | 'front' | 'right' | 'iso'
-
-function project(point: [number, number, number], view: ViewKind): { x: number; y: number } {
-  if (view === 'top') return { x: point[0], y: point[1] }
-  if (view === 'front') return { x: point[0], y: point[2] }
-  if (view === 'right') return { x: point[1], y: point[2] }
-  return { x: (point[0] - point[2]) * 0.75, y: point[1] + (point[0] + point[2]) * 0.35 }
-}
 
 export class Drawing2dViewer {
   readonly canvas: HTMLCanvasElement
@@ -104,74 +94,51 @@ export class Drawing2dViewer {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
     ctx.fillStyle = '#ffffff'
     ctx.fillRect(0, 0, width, height)
-    if (!this.drawing) return
-    const bounds = drawingBounds(this.drawing)
-    const views: Array<{ id: ViewKind; title: string; x: number; y: number }> = [
-      { id: 'front', title: '前视', x: 0, y: 0 },
-      { id: 'top', title: '上视', x: 1, y: 0 },
-      { id: 'right', title: '右视', x: 0, y: 1 },
-      { id: 'iso', title: '轴测', x: 1, y: 1 },
-    ]
-    const cellW = width / 2
-    const cellH = (height - 36) / 2
+    const sheet = this.drawing?.sheet
+    if (!sheet) return
+    const pad = 24
+    const fit = Math.min((width - pad * 2) / sheet.width, (height - pad * 2) / sheet.height)
     ctx.save()
     ctx.translate(this.offset.x, this.offset.y)
     ctx.translate(width / 2, height / 2)
     ctx.scale(this.scale, this.scale)
-    ctx.translate(-width / 2, -height / 2)
-    for (const view of views) {
-      this.drawView(ctx, view, bounds, cellW, cellH)
-    }
-    ctx.restore()
-    ctx.fillStyle = '#1c241e'
-    ctx.font = '13px "Lantu Sans", sans-serif'
-    const notes = this.drawing.notes.slice(0, 6).join('  ·  ')
-    ctx.fillText(notes || '工程图缓存边线', 12, height - 14)
-    this.canvas.dataset.offset = `${Math.round(this.offset.x)},${Math.round(this.offset.y)}`
-  }
-
-  private drawView(
-    ctx: CanvasRenderingContext2D,
-    view: { id: ViewKind; title: string; x: number; y: number },
-    bounds: { min: [number, number, number]; max: [number, number, number] },
-    cellW: number,
-    cellH: number,
-  ): void {
-    if (!this.drawing) return
-    const projected = this.drawing.polylines.map((line) => line.points.map((point) => project(point, view.id)))
-    let minX = Infinity
-    let minY = Infinity
-    let maxX = -Infinity
-    let maxY = -Infinity
-    for (const line of projected) {
-      for (const point of line) {
-        if (point.x < minX) minX = point.x
-        if (point.y < minY) minY = point.y
-        if (point.x > maxX) maxX = point.x
-        if (point.y > maxY) maxY = point.y
-      }
-    }
-    void bounds
-    const pad = 28
-    const spanX = Math.max(maxX - minX, 1e-6)
-    const spanY = Math.max(maxY - minY, 1e-6)
-    const scale = Math.min((cellW - pad * 2) / spanX, (cellH - pad * 2) / spanY)
-    const ox = view.x * cellW + cellW / 2
-    const oy = view.y * cellH + cellH / 2
+    ctx.translate((-sheet.width * fit) / 2, (sheet.height * fit) / 2)
+    const map = (x: number, y: number) => ({ x: x * fit, y: -y * fit })
     ctx.strokeStyle = '#1a1a1a'
     ctx.lineWidth = 1
-    ctx.beginPath()
-    for (const line of projected) {
-      line.forEach((point, index) => {
-        const x = ox + (point.x - (minX + maxX) / 2) * scale
-        const y = oy - (point.y - (minY + maxY) / 2) * scale
-        if (index === 0) ctx.moveTo(x, y)
-        else ctx.lineTo(x, y)
-      })
+    for (const line of sheet.border) {
+      const a = map(line.x1, line.y1)
+      const b = map(line.x2, line.y2)
+      ctx.beginPath()
+      ctx.moveTo(a.x, a.y)
+      ctx.lineTo(b.x, b.y)
+      ctx.stroke()
     }
-    ctx.stroke()
-    ctx.fillStyle = '#33443a'
-    ctx.font = '12px "Lantu Sans", sans-serif'
-    ctx.fillText(view.title, view.x * cellW + 10, view.y * cellH + 18)
+    for (const view of sheet.views) {
+      ctx.strokeStyle = '#1a1a1a'
+      for (const line of view.lines) {
+        const a = map(line.x1, line.y1)
+        const b = map(line.x2, line.y2)
+        ctx.setLineDash(line.hidden ? [4, 3] : [])
+        ctx.beginPath()
+        ctx.moveTo(a.x, a.y)
+        ctx.lineTo(b.x, b.y)
+        ctx.stroke()
+      }
+      ctx.setLineDash([])
+      const label = map(view.bounds.minX, view.bounds.maxY)
+      ctx.fillStyle = '#33443a'
+      ctx.font = '12px "Lantu Sans", sans-serif'
+      ctx.fillText(view.label, label.x, label.y - 4)
+    }
+    ctx.fillStyle = '#1c241e'
+    ctx.font = '11px "Lantu Sans", sans-serif'
+    for (const item of [...sheet.dimensions, ...sheet.labels]) {
+      const at = map(item.x, item.y)
+      ctx.fillText(item.text, at.x, at.y)
+    }
+    ctx.restore()
+    this.canvas.dataset.offset = `${Math.round(this.offset.x)},${Math.round(this.offset.y)}`
+    this.canvas.dataset.sheetViews = String(sheet.views.length)
   }
 }

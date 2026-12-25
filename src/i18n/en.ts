@@ -99,7 +99,7 @@ export default {
     },
   },
   drawing: {
-    banner: 'Cached view edges were read from this SolidWorks drawing and projected as front, top, right, and isometric views on white paper. Notes that could be read are listed under the sheet. This is not a regenerated SolidWorks drawing.',
+    banner: 'Each drawing view was placed at the sheet position stored in the file, using that view’s own cached edges. Dimension numbers that could be read are shown beside the views. The border is the sheet edge, not a regenerated SolidWorks title block.',
     edges: '{count} cached edges',
   },
   preview: {
@@ -110,6 +110,8 @@ export default {
     reasonSolidWorks: 'SolidWorks display-mesh reading failed ({detail}).',
     reasonRevit: 'Revit geometry reading failed or produced no triangle mesh ({detail}).',
     reasonNoMesh: 'the file has no displayable triangle mesh',
+    reasonFamilyMesh: 'the family preview shows a shape, but the family solid was not rebuilt into a rotatable mesh',
+    reasonTemplateEmpty: 'this template or project has no solid elements, and the preview is nearly blank',
     missing: 'This file has no embedded preview, so the model cannot be shown.',
     cannotMeasure: 'An embedded preview cannot be measured. Open a DWG or DXF drawing.',
     cannotExport: 'An embedded preview cannot be exported as a CAD view. Open a DWG or DXF drawing first.',

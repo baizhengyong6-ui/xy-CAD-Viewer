@@ -30,6 +30,7 @@ describe('SolidWorks assembly and drawing readers', () => {
     const drawing = parseSolidWorksDrawing(sample('public/samples/native/lego_brick.slddrw'))
     expect(drawing).not.toBeNull()
     expect(drawing!.polylines.length).toBeGreaterThan(100)
+    expect(drawing!.sheet?.views.length ?? 0).toBeGreaterThan(2)
     expect(drawing!.notes.some((note) => /TOP VIEW|DO NOT SCALE/i.test(note))).toBe(true)
   })
 })

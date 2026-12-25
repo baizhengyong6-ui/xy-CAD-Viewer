@@ -1143,7 +1143,15 @@ export function useCadApp() {
     return {
       mesh: null,
       glb: null,
-      reason: translate('preview.reasonRevit', { detail: parsed.reason ?? translate('preview.reasonNoMesh') }),
+      reason: translate('preview.reasonRevit', {
+        detail:
+          parsed.reason ??
+          (/\.rfa$/i.test(name)
+            ? translate('preview.reasonFamilyMesh')
+            : /\.(rte|rvt)$/i.test(name)
+              ? translate('preview.reasonTemplateEmpty')
+              : translate('preview.reasonNoMesh')),
+      }),
       groups: [],
       canSplitParts: false,
       upAxis: 'z',
