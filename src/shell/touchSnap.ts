@@ -1,5 +1,7 @@
 import { AcApSettingManager } from '@mlightcad/cad-simple-viewer'
 import { DESKTOP_SNAP_PX, TOUCH_SNAP_PX } from '../measure/snap'
+import { collectSplineSnaps } from '../measure/splineSnapDraw'
+import { preferSplineSnap } from '../measure/splineSnap'
 
 interface SnapHit {
   x: number
@@ -21,6 +23,12 @@ interface SnapView {
   selectionBoxSize: number
   osnapResolver: object
   worldToScreen?: (point: { x: number; y: number }) => { x: number; y: number }
+  screenToWorld?: (point: { x: number; y: number }) => { x: number; y: number }
+  pick?: (point: { x: number; y: number }, hitRadius?: number) => Array<{
+    id: string
+    children?: Array<{ id: string }>
+    viewportId?: string
+  }>
   container?: HTMLElement
 }
 
@@ -95,12 +103,25 @@ export function configureTouchSnap(view: SnapView | null | undefined, snapping: 
       showSnapTip(view, undefined)
       return undefined
     }
+    const aperture = snapAperturePx()
     const snap = original({
       ...options,
-      hitRadiusPx: snapAperturePx(),
+      hitRadiusPx: aperture,
     })
-    showSnapTip(view, snap)
-    return snap
+    const extras =
+      view.pick && view.screenToWorld
+        ? collectSplineSnaps(
+            {
+              pick: view.pick.bind(view),
+              screenToWorld: view.screenToWorld.bind(view),
+            },
+            options.cursorWcs,
+            aperture,
+          )
+        : []
+    const chosen = preferSplineSnap(snap, extras, options.cursorWcs)
+    showSnapTip(view, chosen)
+    return chosen
   }
   resolver.__xinyaoWide = true
 }
