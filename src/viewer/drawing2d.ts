@@ -137,7 +137,7 @@ export class Drawing2dViewer {
       }
     }
     ctx.fillStyle = '#1c241e'
-    const textPx = Math.max(5, fit * 0.00205)
+    const textPx = Math.max(8, fit * 0.0042)
     ctx.font = `${textPx}px "Lantu Sans", sans-serif`
     ctx.textBaseline = 'alphabetic'
     for (const item of [...sheet.dimensions, ...sheet.labels]) {
@@ -148,11 +148,22 @@ export class Drawing2dViewer {
         const cell = titleCell(item.x, item.y)
         const a = map(cell.minX, cell.maxY)
         const b = map(cell.maxX, cell.minY)
+        const cellHeight = Math.max(2, b.y - a.y - 2)
+        const cellWidth = Math.max(2, b.x - a.x - 2)
+        const heading = /LEGO|brick|How to CAD/i.test(item.text)
+        let titlePx = heading ? Math.min(cellHeight * 0.72, textPx * 1.7) : Math.min(cellHeight * 0.62, textPx)
+        ctx.font = `${titlePx}px "Lantu Sans", sans-serif`
+        const measured = ctx.measureText(item.text).width
+        if (measured > cellWidth) {
+          titlePx = Math.max(6, titlePx * (cellWidth / measured))
+          ctx.font = `${titlePx}px "Lantu Sans", sans-serif`
+        }
         ctx.beginPath()
-        ctx.rect(a.x + 1, a.y + 1, Math.max(2, b.x - a.x - 2), Math.max(2, b.y - a.y - 2))
+        ctx.rect(a.x + 1, a.y + 1, cellWidth, cellHeight)
         ctx.clip()
         ctx.fillText(item.text, at.x, at.y)
         ctx.restore()
+        ctx.font = `${textPx}px "Lantu Sans", sans-serif`
       } else {
         ctx.fillText(item.text, at.x, at.y)
       }

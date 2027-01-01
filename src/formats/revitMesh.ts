@@ -6,6 +6,7 @@ import init, {
 } from '../../vendor/rvt-rs/pkg/rvt.js'
 import wasmUrl from '../../vendor/rvt-rs/pkg/rvt_bg.wasm?url'
 import { groupsFromRevit, parseGlbJson, type ModelGroup, type RevitSceneNode } from '../viewer/modelGroups'
+import { rebuildFamilyGlb } from './familyMesh'
 
 export interface RevitGeometryResult {
   glb: Uint8Array | null
@@ -25,6 +26,7 @@ export async function loadRevitRuntime(wasmBytes?: BufferSource): Promise<void> 
 export async function parseRevitGeometry(
   data: ArrayBuffer | Uint8Array,
   wasmBytes?: BufferSource,
+  familyWasmBytes?: BufferSource,
 ): Promise<RevitGeometryResult> {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data)
   try {
@@ -41,6 +43,10 @@ export async function parseRevitGeometry(
     const opened = openRvtBytesWithDiagnosticsMode(bytes, 'scaffold')
     const glb = modelToGlb(opened.model)
     if (!glb || glb.byteLength < 20) {
+      const familyGlb = await rebuildFamilyGlb(bytes, familyWasmBytes)
+      if (familyGlb && glbTriangleCount(familyGlb) > 0) {
+        return { glb: familyGlb, metadata, reason: null, groups: [], storeys: [] }
+      }
       return { glb: null, metadata, reason: 'empty-glb', groups: [], storeys: [] }
     }
     let scene: RevitSceneNode | null = null
@@ -58,6 +64,12 @@ export async function parseRevitGeometry(
           }))
           .filter((storey: { name: string }) => storey.name)
       : []
+    if (glbTriangleCount(glb) === 0 && storeys.length === 0) {
+      const familyGlb = await rebuildFamilyGlb(bytes, familyWasmBytes)
+      if (familyGlb && glbTriangleCount(familyGlb) > 0) {
+        return { glb: familyGlb, metadata, reason: null, groups: [], storeys: [] }
+      }
+    }
     return { glb, metadata, reason: null, groups, storeys }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)

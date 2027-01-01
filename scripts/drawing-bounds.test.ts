@@ -31,5 +31,23 @@ describe('drawing polyline cluster', () => {
     expect(span(top).x).toBeGreaterThan(span(top).y)
     expect(span(section).x).toBeGreaterThan(span(section).y)
     expect(span(bottom).x).toBeGreaterThan(span(bottom).y)
+    const iso = drawing!.sheet?.views.find((view) => view.label === '轴测')
+    const isoLines = iso?.lines ?? []
+    const slope = (line: { x1: number; y1: number; x2: number; y2: number }) => {
+      const dx = line.x2 - line.x1
+      const dy = line.y2 - line.y1
+      if (Math.abs(dx) < 0.001) return 0
+      return dy / dx
+    }
+    const rising = isoLines.filter((line) => slope(line) > 0.35)
+    const falling = isoLines.filter((line) => slope(line) < -0.35)
+    // Sheet Y grows upward. The viewer flips Y, so a brick that rises to the
+    // right on screen has more negative slopes in these stored coordinates.
+    expect(falling.length).toBeGreaterThan(rising.length)
+    const isoYs = isoLines.flatMap((line) => [line.y1, line.y2])
+    const isoMid = (Math.min(...isoYs) + Math.max(...isoYs)) / 2
+    const studsAbove = isoLines.filter((line) => (line.y1 + line.y2) / 2 > isoMid).length
+    const studsBelow = isoLines.filter((line) => (line.y1 + line.y2) / 2 < isoMid).length
+    expect(studsAbove).toBeGreaterThan(studsBelow)
   }, 15000)
 })

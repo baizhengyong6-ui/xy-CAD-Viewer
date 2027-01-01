@@ -59,3 +59,12 @@ declare module '*/rvt.js' {
     title?: string
   }
 }
+
+declare module '*/rvt_family.js' {
+  export default function init(module?: unknown): Promise<unknown>
+  export function familyMesh(bytes: Uint8Array): {
+    positions: Float32Array
+    indices: Uint32Array
+    triangleCount: number
+  } | undefined
+}

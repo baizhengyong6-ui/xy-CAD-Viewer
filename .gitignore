@@ -17,6 +17,7 @@ test-results
 playwright-report
 blob-report
 src-tauri/target
+vendor/rvt-family/target
 src-tauri/gen/schemas
 
 # Capacitor / Android
