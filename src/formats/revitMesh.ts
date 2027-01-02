@@ -14,6 +14,8 @@ export interface RevitGeometryResult {
   reason: string | null
   groups: ModelGroup[]
   storeys: Array<{ name: string; elevation: number }>
+  model: unknown
+  bytes: Uint8Array | null
 }
 
 let ready: Promise<unknown> | null = null
@@ -45,9 +47,9 @@ export async function parseRevitGeometry(
     if (!glb || glb.byteLength < 20) {
       const familyGlb = await rebuildFamilyGlb(bytes, familyWasmBytes)
       if (familyGlb && glbTriangleCount(familyGlb) > 0) {
-        return { glb: familyGlb, metadata, reason: null, groups: [], storeys: [] }
+        return { glb: familyGlb, metadata, reason: null, groups: [], storeys: [], model: null, bytes: null }
       }
-      return { glb: null, metadata, reason: 'empty-glb', groups: [], storeys: [] }
+      return { glb: null, metadata, reason: 'empty-glb', groups: [], storeys: [], model: opened.model, bytes }
     }
     let scene: RevitSceneNode | null = null
     try {
@@ -67,13 +69,13 @@ export async function parseRevitGeometry(
     if (glbTriangleCount(glb) === 0 && storeys.length === 0) {
       const familyGlb = await rebuildFamilyGlb(bytes, familyWasmBytes)
       if (familyGlb && glbTriangleCount(familyGlb) > 0) {
-        return { glb: familyGlb, metadata, reason: null, groups: [], storeys: [] }
+        return { glb: familyGlb, metadata, reason: null, groups: [], storeys: [], model: opened.model, bytes }
       }
     }
-    return { glb, metadata, reason: null, groups, storeys }
+    return { glb, metadata, reason: null, groups, storeys, model: opened.model, bytes }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    return { glb: null, metadata: [], reason: message, groups: [], storeys: [] }
+    return { glb: null, metadata: [], reason: message, groups: [], storeys: [], model: null, bytes: null }
   }
 }
 

@@ -16,6 +16,7 @@ import { meshVisible, type ModelGroup } from './modelGroups'
 import { standardViewPose, viewCubeTransform, type StandardViewId, type UpAxis } from './standardViews'
 
 export type ModelPickHandler = (point: Point3) => void
+export type ModelSelectHandler = (entityIndex: number) => void
 
 export interface ModelSnapOptions {
   enabled: boolean
@@ -36,6 +37,7 @@ export class Model3dViewer {
   private frame = 0
   private disposed = false
   private pickHandler: ModelPickHandler | null = null
+  private selectHandler: ModelSelectHandler | null = null
   private pointerDown: { x: number; y: number } | null = null
   private readonly resizeObserver: ResizeObserver
   private snapIndex: Snap3Index | null = null
@@ -98,6 +100,44 @@ export class Model3dViewer {
   setPickHandler(handler: ModelPickHandler | null): void {
     this.pickHandler = handler
     if (!handler) this.clearSnapMark()
+  }
+
+  setSelectHandler(handler: ModelSelectHandler | null): void {
+    this.selectHandler = handler
+  }
+
+  projectedEdges(): Array<{ x1: number; y1: number; x2: number; y2: number }> {
+    if (!this.root) return []
+    this.camera.updateMatrixWorld()
+    const segments: Array<{ x1: number; y1: number; x2: number; y2: number }> = []
+    const a = new THREE.Vector3()
+    const b = new THREE.Vector3()
+    this.root.traverse((object: THREE.Object3D) => {
+      const mesh = object as THREE.Mesh
+      if (!mesh.isMesh || !mesh.visible || !mesh.geometry) return
+      mesh.updateMatrixWorld(true)
+      const position = mesh.geometry.getAttribute('position')
+      const index = mesh.geometry.getIndex()
+      const seen = new Set<string>()
+      const count = index ? index.count : position.count
+      for (let i = 0; i + 2 < count; i += 3) {
+        const ids = index
+          ? [index.getX(i), index.getX(i + 1), index.getX(i + 2)]
+          : [i, i + 1, i + 2]
+        for (let edge = 0; edge < 3; edge += 1) {
+          const left = ids[edge]
+          const right = ids[(edge + 1) % 3]
+          const key = left < right ? `${left}:${right}` : `${right}:${left}`
+          if (seen.has(key)) continue
+          seen.add(key)
+          a.set(position.getX(left), position.getY(left), position.getZ(left)).applyMatrix4(mesh.matrixWorld).project(this.camera)
+          b.set(position.getX(right), position.getY(right), position.getZ(right)).applyMatrix4(mesh.matrixWorld).project(this.camera)
+          if ((a.z < -1 && b.z < -1) || (a.z > 1 && b.z > 1)) continue
+          segments.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y })
+        }
+      }
+    })
+    return segments
   }
 
   setSnapOptions(options: ModelSnapOptions): void {
@@ -593,10 +633,21 @@ export class Model3dViewer {
   private onPointerUp = (event: PointerEvent): void => {
     const start = this.pointerDown
     this.pointerDown = null
-    if (!this.pickHandler || !start || !this.root) return
+    if (!start || !this.root) return
     if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4) return
-    const snap = this.snapFromEvent(event)
-    if (!snap) return
-    this.pickHandler(snap.point)
+    if (this.pickHandler) {
+      const snap = this.snapFromEvent(event)
+      if (!snap) return
+      this.pickHandler(snap.point)
+      return
+    }
+    if (!this.selectHandler) return
+    const rect = this.canvas.getBoundingClientRect()
+    this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1
+    this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1
+    this.raycaster.setFromCamera(this.pointer, this.camera)
+    const hit = this.raycaster.intersectObject(this.root, true).find((item) => item.object.visible !== false)
+    const entityIndex = hit?.object.userData.entityIndex
+    if (typeof entityIndex === 'number') this.selectHandler(entityIndex)
   }
 }

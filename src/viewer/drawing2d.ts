@@ -1,4 +1,8 @@
 import type { SolidWorksDrawing } from '../formats/solidworksDrawing'
+import { drawingIntersections, drawingSegments, snapDrawingPoint, type DrawingSegment } from '../measure/drawingSnap'
+import type { Point2 } from '../measure/math'
+
+export type DrawingPickHandler = (point: Point2) => void
 
 export class Drawing2dViewer {
   readonly canvas: HTMLCanvasElement
@@ -8,6 +12,13 @@ export class Drawing2dViewer {
   private drag: { x: number; y: number; ox: number; oy: number } | null = null
   private readonly host: HTMLElement
   private readonly resizeObserver: ResizeObserver
+  private segments: DrawingSegment[] = []
+  private intersections: Point2[] = []
+  private pickHandler: DrawingPickHandler | null = null
+  private snapEnabled = true
+  private hover: Point2 | null = null
+  private marks: Point2[] = []
+  private markClose = false
 
   constructor(host: HTMLElement) {
     this.host = host
@@ -28,9 +39,61 @@ export class Drawing2dViewer {
 
   show(drawing: SolidWorksDrawing): void {
     this.drawing = drawing
+    this.segments = drawingSegments(drawing)
+    this.intersections = drawingIntersections(this.segments)
     this.scale = 1
     this.offset = { x: 0, y: 0 }
+    this.marks = []
+    this.hover = null
     this.draw()
+  }
+
+  setPickHandler(handler: DrawingPickHandler | null): void {
+    this.pickHandler = handler
+    if (!handler) {
+      this.hover = null
+      this.draw()
+    }
+  }
+
+  setSnapEnabled(enabled: boolean): void {
+    this.snapEnabled = enabled
+  }
+
+  setMeasureMarks(points: Point2[], close = false): void {
+    this.marks = points
+    this.markClose = close
+    this.draw()
+  }
+
+  clearMeasureMarks(): void {
+    this.marks = []
+    this.markClose = false
+    this.draw()
+  }
+
+  sheetPointFromClient(clientX: number, clientY: number): Point2 | null {
+    const sheet = this.drawing?.sheet
+    if (!sheet) return null
+    const rect = this.canvas.getBoundingClientRect()
+    const width = Math.max(this.host.clientWidth, 1)
+    const height = Math.max(this.host.clientHeight, 1)
+    const pad = 24
+    const fit = Math.min((width - pad * 2) / sheet.width, (height - pad * 2) / sheet.height)
+    const x = clientX - rect.left
+    const y = clientY - rect.top
+    const localX = (x - this.offset.x - width / 2) / this.scale + (sheet.width * fit) / 2
+    const localY = (y - this.offset.y - height / 2) / this.scale - (sheet.height * fit) / 2
+    return { x: localX / fit, y: -localY / fit }
+  }
+
+  snapRadius(): number {
+    const sheet = this.drawing?.sheet
+    if (!sheet) return 0.002
+    const width = Math.max(this.host.clientWidth, 1)
+    const height = Math.max(this.host.clientHeight, 1)
+    const fit = Math.min((width - 48) / sheet.width, (height - 48) / sheet.height)
+    return 10 / Math.max(fit * this.scale, 1e-6)
   }
 
   zoomBy(factor: number): void {
@@ -71,7 +134,14 @@ export class Drawing2dViewer {
   }
 
   private onPointerMove = (event: PointerEvent): void => {
+    if (this.pickHandler) {
+      const raw = this.sheetPointFromClient(event.clientX, event.clientY)
+      const snap = raw ? snapDrawingPoint(this.segments, raw, this.snapRadius(), this.snapEnabled, this.intersections) : null
+      this.hover = snap?.point ?? raw
+      this.draw()
+    }
     if (!this.drag) return
+    if (this.pickHandler && Math.hypot(event.clientX - this.drag.x, event.clientY - this.drag.y) < 4) return
     this.offset = {
       x: this.drag.ox + event.clientX - this.drag.x,
       y: this.drag.oy + event.clientY - this.drag.y,
@@ -79,8 +149,15 @@ export class Drawing2dViewer {
     this.draw()
   }
 
-  private onPointerUp = (): void => {
+  private onPointerUp = (event: PointerEvent): void => {
+    const start = this.drag
     this.drag = null
+    if (!this.pickHandler || !start) return
+    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4) return
+    const raw = this.sheetPointFromClient(event.clientX, event.clientY)
+    if (!raw) return
+    const snap = snapDrawingPoint(this.segments, raw, this.snapRadius(), this.snapEnabled, this.intersections)
+    this.pickHandler(snap?.point ?? raw)
   }
 
   private draw(): void {
@@ -179,9 +256,46 @@ export class Drawing2dViewer {
       ctx.closePath()
       ctx.fill()
     }
+    this.drawMeasureOverlay(ctx, map)
     ctx.restore()
     this.canvas.dataset.offset = `${Math.round(this.offset.x)},${Math.round(this.offset.y)}`
     this.canvas.dataset.sheetViews = String(sheet.views.length)
+  }
+
+  private drawMeasureOverlay(
+    ctx: CanvasRenderingContext2D,
+    map: (x: number, y: number) => { x: number; y: number },
+  ): void {
+    if (this.marks.length === 0 && !this.hover) return
+    ctx.save()
+    ctx.strokeStyle = '#c45c26'
+    ctx.fillStyle = '#c45c26'
+    ctx.lineWidth = 1.5
+    if (this.marks.length > 0) {
+      ctx.beginPath()
+      this.marks.forEach((point, index) => {
+        const at = map(point.x, point.y)
+        if (index === 0) ctx.moveTo(at.x, at.y)
+        else ctx.lineTo(at.x, at.y)
+      })
+      if (this.markClose && this.marks.length >= 3) {
+        const first = map(this.marks[0].x, this.marks[0].y)
+        ctx.lineTo(first.x, first.y)
+      }
+      ctx.stroke()
+      for (const point of this.marks) {
+        const at = map(point.x, point.y)
+        ctx.beginPath()
+        ctx.arc(at.x, at.y, 3.5, 0, Math.PI * 2)
+        ctx.fill()
+      }
+    }
+    if (this.hover) {
+      const at = map(this.hover.x, this.hover.y)
+      ctx.strokeStyle = '#1d6fbf'
+      ctx.strokeRect(at.x - 5, at.y - 5, 10, 10)
+    }
+    ctx.restore()
   }
 }
 

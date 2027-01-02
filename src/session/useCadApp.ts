@@ -41,6 +41,25 @@ import { fileKind } from '../formats/extensions'
 import { inspectNativeFile, NativePreviewError } from '../formats/preview'
 import { parseSolidWorksMesh } from '../formats/solidworksMesh'
 import type { SolidWorksDrawing } from '../formats/solidworksDrawing'
+import { readAssemblyTree } from '../formats/solidworksAssembly'
+import {
+  assemblyPartRows,
+  assemblyPartsCsv,
+  readSolidWorksProperties,
+} from '../formats/solidworksProps'
+import {
+  revitElementProperties,
+  revitPlanSvg,
+  revitScheduleCsv,
+  revitScheduleRows,
+  type RevitScheduleRow,
+} from '../formats/revitInspect'
+import { drawingPdfPaths, projectedEdgePaths } from '../viewer/nativePdf'
+import {
+  drawingAngle,
+  drawingArea,
+  drawingDistance,
+} from '../measure/drawingSnap'
 import { Drawing2dViewer } from '../viewer/drawing2d'
 import { glbTriangleCount, parseRevitGeometry } from '../formats/revitMesh'
 import type { TriangleMesh } from '../formats/mesh'
@@ -189,6 +208,7 @@ export interface ModelView {
   areaPointCount: number
   hiddenGroups: string[]
   isolatedGroup: string | null
+  storeys: string[]
 }
 
 interface PreviewSession {
@@ -217,6 +237,10 @@ interface ModelSession {
   isolatedGroup: string | null
   groupSnapshot: { hidden: string[]; isolated: string | null } | null
   parts: Array<{ id: string; name: string; mesh: TriangleMesh }>
+  revitModel: unknown
+  revitBytes: Uint8Array | null
+  storeys: Array<{ name: string; elevation: number }>
+  partRows: Array<{ name: string; count: number }>
 }
 
 interface DrawingSession {
@@ -225,6 +249,7 @@ interface DrawingSession {
   banner: string
   metadata: PropertyRow[]
   drawing: SolidWorksDrawing
+  measurements: MeasureRow[]
 }
 
 function translate(key: string, params?: Record<string, unknown>): string {
@@ -324,6 +349,13 @@ export function useCadApp() {
     showModelGroupMenu: false,
     modelGroupQuery: '',
     drawing: null as { banner: string; metadata: PropertyRow[] } | null,
+    planSvg: '',
+    planNote: '',
+    planStorey: -1,
+    scheduleRows: [] as RevitScheduleRow[],
+    scheduleNote: '',
+    showSchedule: false,
+    partRows: [] as Array<{ name: string; count: number }>,
     pdfPaper: 'a4' as PdfPaper,
     pdfScale: 'fit' as PdfScaleMode,
   })
@@ -404,7 +436,7 @@ export function useCadApp() {
   }
 
   function drawingUnits(): number {
-    if (state.model) return 6
+    if (state.model || state.drawing) return 6
     try {
       return AcApDocManager.instance.curDocument.database.insunits ?? 0
     } catch {
@@ -433,6 +465,11 @@ export function useCadApp() {
     const current = view()
     if (state.model) {
       const session = modelSessions.get(state.activeTabId)
+      state.measurements = session ? [...session.measurements] : []
+      return
+    }
+    if (state.drawing) {
+      const session = drawingSessions.get(state.activeTabId)
       state.measurements = session ? [...session.measurements] : []
       return
     }
@@ -589,13 +626,18 @@ export function useCadApp() {
     state.activeLayoutId = ''
     state.properties = session.metadata
     state.selectionCount = 0
-    state.measurements = []
+    state.measurements = [...session.measurements]
     state.layers = []
+    state.planSvg = ''
+    state.scheduleRows = []
+    state.showSchedule = false
+    state.partRows = []
     unbindLayers()
     rebuildTabs()
     if (!drawingHost) return
     if (!drawingViewer) drawingViewer = new Drawing2dViewer(drawingHost)
     drawingViewer.show(session.drawing)
+    drawingViewer.setSnapEnabled(state.snapEnabled && !state.snapSuspended)
   }
 
   function openTabCount(): number {
@@ -640,6 +682,7 @@ export function useCadApp() {
       areaPointCount: 0,
       hiddenGroups: [...session.hiddenGroups],
       isolatedGroup: session.isolatedGroup,
+      storeys: session.storeys.map((storey) => storey.name),
     }
     state.showModelGroupMenu = false
     state.modelGroupQuery = ''
@@ -653,6 +696,17 @@ export function useCadApp() {
     state.selectionCount = 0
     state.measurements = [...session.measurements]
     state.layers = []
+    state.partRows = session.partRows
+    state.planSvg = ''
+    state.planNote = ''
+    state.planStorey = -1
+    state.scheduleRows = session.revitModel ? revitScheduleRows(session.revitModel) : []
+    state.scheduleNote = session.revitModel
+      ? state.scheduleRows.length > 0
+        ? ''
+        : translate('revit.scheduleEmpty')
+      : ''
+    state.showSchedule = false
     unbindLayers()
     rebuildTabs()
     await Promise.resolve()
@@ -671,6 +725,7 @@ export function useCadApp() {
     viewer.setHiddenGroups(session.hiddenGroups, session.isolatedGroup)
     viewer.setWireframe(false)
     viewer.setSection(false)
+    viewer.setSelectHandler(session.revitModel ? (entityIndex) => selectRevitElement(session, entityIndex) : null)
     viewer.fit()
     state.viewReady = true
     if (state.model) {
@@ -971,6 +1026,11 @@ export function useCadApp() {
       })
 
       const geometry = await readNativeGeometry(name, data, inspected.kind)
+      if (inspected.kind === 'solidworks') {
+        for (const row of readSolidWorksProperties(data instanceof Uint8Array ? data : new Uint8Array(data))) {
+          metadata.push({ key: row.key, value: row.value })
+        }
+      }
       if (geometry.drawing) {
         metadata.push({
           key: 'geometry',
@@ -982,6 +1042,7 @@ export function useCadApp() {
           banner: translate(geometry.drawing.polylines.length === 0 ? 'drawing.levels' : 'drawing.banner'),
           metadata,
           drawing: geometry.drawing,
+          measurements: [],
         }
         tabSequence += 1
         drawingSessions.set(session.id, session)
@@ -1013,6 +1074,10 @@ export function useCadApp() {
             isolatedGroup: null,
             groupSnapshot: null,
             parts: visibleParts,
+            revitModel: geometry.revitModel,
+            revitBytes: geometry.revitBytes,
+            storeys: geometry.storeys,
+            partRows: geometry.partRows,
           }
           tabSequence += 1
           modelSessions.set(session.id, session)
@@ -1076,9 +1141,22 @@ export function useCadApp() {
     upAxis: UpAxis
     parts: Array<{ id: string; name: string; mesh: TriangleMesh | null; missing: boolean }>
     drawing: SolidWorksDrawing | null
+    revitModel: unknown
+    revitBytes: Uint8Array | null
+    storeys: Array<{ name: string; elevation: number }>
+    partRows: Array<{ name: string; count: number }>
   }> {
+    const emptyNative = {
+      revitModel: null as unknown,
+      revitBytes: null as Uint8Array | null,
+      storeys: [] as Array<{ name: string; elevation: number }>,
+      partRows: [] as Array<{ name: string; count: number }>,
+    }
     if (kind === 'solidworks') {
       const parsed = parseSolidWorksMesh(name, data)
+      const bytes = data instanceof Uint8Array ? data : new Uint8Array(data)
+      const tree = /\.sldasm$/i.test(name) ? readAssemblyTree(bytes) : null
+      const partRows = tree ? assemblyPartRows(tree.instances.map((item) => item.name)) : []
       if (parsed.drawing) {
         return {
           mesh: null,
@@ -1089,6 +1167,7 @@ export function useCadApp() {
           upAxis: 'y',
           parts: [],
           drawing: parsed.drawing,
+          ...emptyNative,
         }
       }
       if (parsed.mesh) {
@@ -1102,6 +1181,8 @@ export function useCadApp() {
           upAxis: 'y',
           parts: parsed.parts,
           drawing: null,
+          ...emptyNative,
+          partRows,
         }
       }
       if (parsed.reason === 'drawing') {
@@ -1114,6 +1195,7 @@ export function useCadApp() {
           upAxis: 'y',
           parts: [],
           drawing: null,
+          ...emptyNative,
         }
       }
       return {
@@ -1125,9 +1207,16 @@ export function useCadApp() {
         upAxis: 'y',
         parts: [],
         drawing: null,
+        ...emptyNative,
       }
     }
     const parsed = await parseRevitGeometry(data)
+    const revitNative = {
+      revitModel: parsed.model,
+      revitBytes: parsed.bytes,
+      storeys: parsed.storeys,
+      partRows: [] as Array<{ name: string; count: number }>,
+    }
     if (parsed.glb && glbTriangleCount(parsed.glb) > 0) {
       return {
         mesh: null,
@@ -1138,6 +1227,7 @@ export function useCadApp() {
         upAxis: 'z',
         parts: [],
         drawing: null,
+        ...revitNative,
       }
     }
     if (parsed.storeys.length > 0) {
@@ -1173,6 +1263,7 @@ export function useCadApp() {
             arrows: [],
           },
         },
+        ...revitNative,
       }
     }
     return {
@@ -1192,6 +1283,7 @@ export function useCadApp() {
       upAxis: 'z',
       parts: [],
       drawing: null,
+      ...revitNative,
     }
   }
 
@@ -1401,9 +1493,17 @@ export function useCadApp() {
     modelAreaFinish = null
     modelViewer?.setPickHandler(null)
     modelViewer?.clearMeasureMarks()
+    drawingPickWait?.(null)
+    drawingPickWait = null
+    drawingViewer?.setPickHandler(null)
+    drawingViewer?.clearMeasureMarks()
     if (state.model) {
       state.tool = 'select'
       if (state.model) state.model.areaPointCount = 0
+      return
+    }
+    if (state.drawing) {
+      state.tool = 'select'
       return
     }
     if (!state.hasDrawing) return
@@ -1422,6 +1522,10 @@ export function useCadApp() {
     }
     if (state.model) {
       await runModelTool(tool)
+      return
+    }
+    if (state.drawing) {
+      await runDrawingTool(tool)
       return
     }
     if (!state.hasDrawing) {
@@ -1445,6 +1549,106 @@ export function useCadApp() {
     state.tool = tool
     applyCurrentDrawingAnnotationStyle()
     await runMeasureTool(tool, token)
+  }
+
+  let drawingPickWait: ((point: Point2 | null) => void) | null = null
+
+  async function runDrawingTool(tool: ToolId): Promise<void> {
+    if (tool === 'pan' || tool === 'select') {
+      state.tool = tool === 'pan' && state.tool === 'pan' ? 'select' : tool
+      drawingViewer?.setPickHandler(null)
+      return
+    }
+    if (tool === 'arc' || tool === 'point') {
+      state.error = translate('drawing.measureLimited')
+      return
+    }
+    if (isMeasureTool(tool) && state.tool === tool) {
+      cancelTool()
+      return
+    }
+    const session = drawingSessions.get(state.activeTabId)
+    if (!session || !drawingViewer) return
+    const token = ++toolToken
+    state.tool = tool
+    drawingViewer.setSnapEnabled(state.snapEnabled && !state.snapSuspended)
+    while (toolToken === token && state.tool === tool) {
+      const points = tool === 'area' ? await collectDrawingArea(token) : await collectDrawingPoints(tool, token)
+      if (!points || toolToken !== token) return
+      if (tool === 'area' && points.length < 3) continue
+      session.measurements.push(drawingMeasureRow(tool, points, session.measurements.length + 1))
+      refreshMeasurements()
+      drawingViewer.clearMeasureMarks()
+    }
+  }
+
+  async function collectDrawingPoints(tool: ToolId, token: number): Promise<Point2[] | null> {
+    const needed = tool === 'distance' ? 2 : 3
+    const points: Point2[] = []
+    for (let i = 0; i < needed; i += 1) {
+      const point = await waitDrawingPick()
+      if (!point || toolToken !== token) return null
+      if (i === 0) drawingViewer?.clearMeasureMarks()
+      points.push(point)
+      drawingViewer?.setMeasureMarks(points)
+    }
+    return points
+  }
+
+  async function collectDrawingArea(token: number): Promise<Point2[] | null> {
+    const points: Point2[] = []
+    drawingViewer?.clearMeasureMarks()
+    while (toolToken === token) {
+      const point = await waitDrawingPick()
+      if (toolToken !== token) return null
+      if (!point) return points.length >= 3 ? points : null
+      if (points.length >= 3 && distance(point, points[0]) <= (drawingViewer?.snapRadius() ?? 0.002)) return points
+      points.push(point)
+      drawingViewer?.setMeasureMarks(points, points.length >= 3)
+    }
+    return null
+  }
+
+  function waitDrawingPick(): Promise<Point2 | null> {
+    return new Promise((resolve) => {
+      drawingPickWait = resolve
+      drawingViewer?.setPickHandler((point) => {
+        drawingPickWait = null
+        resolve(point)
+      })
+    })
+  }
+
+  function drawingMeasureRow(tool: ToolId, points: Point2[], index: number): MeasureRow {
+    let drawing = ''
+    let scaled = ''
+    if (tool === 'distance') {
+      const raw = drawingDistance(points[0], points[1])
+      drawing = formatLength(raw, displayOptions(false))
+      scaled = formatShownLength(raw)
+    } else if (tool === 'area') {
+      const raw = drawingArea(points)
+      drawing = formatArea(raw, displayOptions(false))
+      scaled = formatShownArea(raw)
+    } else {
+      const raw = drawingAngle(points[0], points[1], points[2])
+      drawing = `${raw.toFixed(state.precision)}°`
+      scaled = drawing
+    }
+    return {
+      id: `drawing-${index}-${Date.now()}`,
+      type: tool,
+      drawing,
+      scaled,
+      copyText: `${translate(`measure.${tool}`)}  ${scaled}`,
+    }
+  }
+
+  function selectRevitElement(session: ModelSession, entityIndex: number): void {
+    if (!session.revitModel || !session.revitBytes || state.tool !== 'select') return
+    const rows = revitElementProperties(session.revitModel, session.revitBytes, entityIndex)
+    state.properties = rows.length > 0 ? rows : session.metadata
+    state.selectionCount = rows.length > 0 ? 1 : 0
   }
 
   async function runModelTool(tool: ToolId): Promise<void> {
@@ -1865,23 +2069,26 @@ export function useCadApp() {
       return
     }
     if (state.drawing) {
-      const dataUrl = drawingViewer?.capturePng()
-      if (!dataUrl) {
+      const session = drawingSessions.get(state.activeTabId)
+      const packed = session ? drawingPdfPaths(session.drawing) : null
+      if (!packed) {
         state.error = translate('errors.export')
         return
       }
       const stem = state.fileName.replace(/\.[^.]+$/, '')
-      await savePdfBytes(await renderPdfBytes(dataUrl), `${stem}.pdf`)
+      const footer = translate('export.footer', { name: state.fileName })
+      await savePdfBytes(await renderVectorPdf(packed.paths, packed.box, pdfOptions(), 6, footer), `${stem}.pdf`)
       return
     }
     if (state.model) {
-      const dataUrl = modelViewer?.capturePng()
-      if (!dataUrl) {
+      const packed = projectedEdgePaths(modelViewer?.projectedEdges() ?? [])
+      if (!packed) {
         state.error = translate('errors.export')
         return
       }
       const stem = state.fileName.replace(/\.[^.]+$/, '')
-      await savePdfBytes(await renderPdfBytes(dataUrl), `${stem}.pdf`)
+      const footer = translate('export.footer', { name: state.fileName })
+      await savePdfBytes(await renderVectorPdf(packed.paths, packed.box, { paper: state.pdfPaper, scale: 'fit' }, 6, footer), `${stem}.pdf`)
       return
     }
     const current = view()
@@ -2168,6 +2375,13 @@ export function useCadApp() {
     isCommandActive,
     cancelTool,
     clearMeasurements() {
+      if (state.drawing) {
+        const session = drawingSessions.get(state.activeTabId)
+        if (session) session.measurements = []
+        drawingViewer?.clearMeasureMarks()
+        refreshMeasurements()
+        return
+      }
       if (state.model) {
         const session = modelSessions.get(state.activeTabId)
         if (session) session.measurements = []
@@ -2180,6 +2394,12 @@ export function useCadApp() {
       refreshMeasurements()
     },
     deleteMeasurement(id: string) {
+      if (state.drawing) {
+        const session = drawingSessions.get(state.activeTabId)
+        if (session) session.measurements = session.measurements.filter((row) => row.id !== id)
+        refreshMeasurements()
+        return
+      }
       if (state.model) {
         const session = modelSessions.get(state.activeTabId)
         if (session) session.measurements = session.measurements.filter((row) => row.id !== id)
@@ -2236,6 +2456,42 @@ export function useCadApp() {
     exportPng,
     exportPdf,
     exportMeasurementsCsv,
+    showRevitPlan(storeyIndex: number) {
+      const session = modelSessions.get(state.activeTabId)
+      if (!session?.revitModel) {
+        state.planSvg = ''
+        state.planNote = translate('revit.planMissing')
+        return
+      }
+      state.planStorey = storeyIndex
+      const svg = revitPlanSvg(session.revitModel, storeyIndex < 0 ? null : storeyIndex)
+      state.planSvg = svg
+      state.planNote = svg ? '' : translate('revit.planEmpty')
+    },
+    closeRevitPlan() {
+      state.planSvg = ''
+      state.planNote = ''
+    },
+    toggleSchedule() {
+      state.showSchedule = !state.showSchedule
+    },
+    async exportScheduleCsv() {
+      const session = modelSessions.get(state.activeTabId)
+      if (!session?.revitModel || state.scheduleRows.length === 0) return
+      const bytes = new TextEncoder().encode(revitScheduleCsv(session.revitModel))
+      const filename = `${state.fileName.replace(/\.[^.]+$/, '')}-schedule.csv`
+      if (isMobileShell()) await shareMobileFile('csv', bytes, filename)
+      else if (isDesktopShell()) await saveExportFile('csv', bytes, filename)
+      else downloadBytes(bytes, filename, 'text/csv;charset=utf-8')
+    },
+    async exportPartListCsv() {
+      if (state.partRows.length === 0) return
+      const bytes = new TextEncoder().encode(assemblyPartsCsv(state.partRows))
+      const filename = `${state.fileName.replace(/\.[^.]+$/, '')}-parts.csv`
+      if (isMobileShell()) await shareMobileFile('csv', bytes, filename)
+      else if (isDesktopShell()) await saveExportFile('csv', bytes, filename)
+      else downloadBytes(bytes, filename, 'text/csv;charset=utf-8')
+    },
     dismissError() {
       state.error = ''
       state.notice = ''
