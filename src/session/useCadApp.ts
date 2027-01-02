@@ -37,6 +37,7 @@ import {
 import { FontManager } from '@mlightcad/mtext-renderer'
 import { onBeforeUnmount, reactive } from 'vue'
 import { createDefaultDwgParser } from '../dwg/active'
+import { dwgParseTimeoutMs } from '../dwg/parseTimeout'
 import { fileKind } from '../formats/extensions'
 import { inspectNativeFile, NativePreviewError } from '../formats/preview'
 import { parseSolidWorksMesh } from '../formats/solidworksMesh'
@@ -974,6 +975,7 @@ export function useCadApp() {
         openViewMode: AcApOpenViewMode.Extents,
         minimumChunkSize: 400,
         convertAllLayouts: true,
+        timeout: dwgParseTimeoutMs(size),
       })
       if (!ok) {
         state.error = translate('errors.open')
@@ -983,6 +985,11 @@ export function useCadApp() {
       state.model = null
       state.preview = null
       syncDocumentUi()
+      if (countDrawingEntities() === 0) {
+        state.error = translate('errors.emptyDrawing')
+        state.viewReady = false
+        return false
+      }
       const opened = view()
       if (opened) clearLayoutMeasurements(opened)
       state.measurements = []
@@ -990,7 +997,7 @@ export function useCadApp() {
       const current = view()
       configureTouchSnap(current, () => state.snapEnabled && !state.snapSuspended)
       if (current) {
-        await current.waitUntilIdle(20000)
+        await current.waitUntilIdle(60000)
         applyCurrentDrawingAnnotationStyle()
         current.zoomToFitDrawing()
       }
@@ -2057,6 +2064,19 @@ export function useCadApp() {
       const url = URL.createObjectURL(blob)
       downloadDataUrl(url, filename)
       URL.revokeObjectURL(url)
+    }
+  }
+
+  function countDrawingEntities(): number {
+    try {
+      const db = AcApDocManager.instance.curDocument.database
+      let count = 0
+      for (const block of db.tables.blockTable.newIterator()) {
+        count += block.newIterator().toArray().length
+      }
+      return count
+    } catch {
+      return 0
     }
   }
 

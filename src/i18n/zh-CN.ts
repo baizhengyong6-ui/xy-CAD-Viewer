@@ -308,6 +308,7 @@ export default {
   },
   errors: {
     open: '无法打开这张图纸。DWG 依赖 LibreDWG，部分版本或实体可能读不出来。',
+    emptyDrawing: '这张图纸没有读出可绘制的内容。文件可能已损坏，或其中没有可显示的图元。',
     type: '请选择 DWG、DXF、SolidWorks（.sldprt / .sldasm / .slddrw）或 Revit（.rvt / .rfa / .rte）文件。',
     nativeOpen: '无法打开这个 SolidWorks 或 Revit 文件。',
     nativeCorrupt: '这个 SolidWorks 或 Revit 文件已损坏，或内部结构读不出来。',

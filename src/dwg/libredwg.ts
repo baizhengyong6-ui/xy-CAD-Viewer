@@ -13,6 +13,7 @@ export function createLibreDwgParser(): DwgParser {
           convertByEntityType: false,
           useWorker: true,
           parserWorkerUrl: workerUrl,
+          timeout: 300_000,
         }),
       )
     },
