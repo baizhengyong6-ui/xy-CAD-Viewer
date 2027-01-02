@@ -11,6 +11,7 @@ function sample(path: string): Uint8Array {
 }
 
 const wasm = sample('vendor/rvt-rs/pkg/rvt_bg.wasm')
+const familyWasm = sample('vendor/rvt-family/pkg/rvt_family_bg.wasm')
 
 describe('Revit geometry from real files', () => {
   it('exports a triangle mesh from the Revit 2024 office layout', async () => {
@@ -30,7 +31,7 @@ describe('Revit geometry from real files', () => {
   }, 20000)
 
   it('returns no mesh for the empty Revit 2013 family', async () => {
-    const result = await parseRevitGeometry(sample('public/samples/native/empty.rfa'), wasm)
+    const result = await parseRevitGeometry(sample('public/samples/native/empty.rfa'), wasm, familyWasm)
     expect(glbTriangleCount(result.glb ?? new Uint8Array())).toBe(0)
   })
 

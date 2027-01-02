@@ -182,8 +182,9 @@ function readBuckets(vb: Uint8Array): Bucket[] {
 function projectPoint(
   point: [number, number, number],
   direction: [number, number, number],
+  isometric = false,
 ): { x: number; y: number } {
-  const up: [number, number, number] = Math.abs(direction[2]) > 0.95 ? [0, 1, 0] : [0, 0, 1]
+  const up: [number, number, number] = isometric ? [1, 0, 0] : Math.abs(direction[2]) > 0.95 ? [0, 1, 0] : [0, 0, 1]
   let hx = up[1] * direction[2] - up[2] * direction[1]
   let hy = up[2] * direction[0] - up[0] * direction[2]
   let hz = up[0] * direction[1] - up[1] * direction[0]
@@ -363,8 +364,8 @@ function buildSheet(
     const ranked = [0, 1, 2].sort((left, right) => spans[right] - spans[left])
     const axes: [number, number] = sideView ? [0, 1] : [ranked[0], ranked[1]]
     const projected = bucket.lines.map((line) => ({
-      a: isoView ? projectPoint(line.a, bucket.direction) : { x: line.a[axes[0]], y: line.a[axes[1]] },
-      b: isoView ? projectPoint(line.b, bucket.direction) : { x: line.b[axes[0]], y: line.b[axes[1]] },
+      a: isoView ? projectPoint(line.a, bucket.direction, true) : { x: line.a[axes[0]], y: line.a[axes[1]] },
+      b: isoView ? projectPoint(line.b, bucket.direction, true) : { x: line.b[axes[0]], y: line.b[axes[1]] },
       hidden: line.hidden,
     }))
     const lengths = projected
