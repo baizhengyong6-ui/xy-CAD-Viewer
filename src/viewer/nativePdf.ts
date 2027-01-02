@@ -30,13 +30,15 @@ export function projectedEdgePaths(
   let minY = Infinity
   let maxX = -Infinity
   let maxY = -Infinity
-  const paths: PdfPath[] = segments.map((segment) => {
+  const paths: PdfPath[] = []
+  for (const segment of segments) {
+    if (![segment.x1, segment.y1, segment.x2, segment.y2].every((value) => Number.isFinite(value))) continue
     minX = Math.min(minX, segment.x1, segment.x2)
     minY = Math.min(minY, segment.y1, segment.y2)
     maxX = Math.max(maxX, segment.x1, segment.x2)
     maxY = Math.max(maxY, segment.y1, segment.y2)
-    return { kind: 'line', points: [{ x: segment.x1, y: segment.y1 }, { x: segment.x2, y: segment.y2 }] }
-  })
-  if (!(maxX > minX) || !(maxY > minY)) return null
+    paths.push({ kind: 'line', points: [{ x: segment.x1, y: segment.y1 }, { x: segment.x2, y: segment.y2 }] })
+  }
+  if (paths.length === 0 || !(maxX > minX) || !(maxY > minY)) return null
   return { paths, box: { minX, minY, maxX, maxY } }
 }

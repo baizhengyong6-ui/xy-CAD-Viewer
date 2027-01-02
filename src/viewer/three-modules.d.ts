@@ -60,6 +60,10 @@ declare module 'three' {
     getY(index: number): number
     getZ(index: number): number
   }
+  export class Matrix4 {
+    elements: number[]
+    multiplyMatrices(a: Matrix4, b: Matrix4): this
+  }
   export class BufferGeometry {
     setAttribute(name: string, attribute: BufferAttribute): this
     setIndex(index: BufferAttribute): this
@@ -128,6 +132,8 @@ declare module 'three' {
     fov: number
     position: Vector3
     up: Vector3
+    projectionMatrix: Matrix4
+    matrixWorldInverse: Matrix4
     constructor(fov?: number, aspect?: number, near?: number, far?: number)
     updateProjectionMatrix(): void
     lookAt(x: number | Vector3, y?: number, z?: number): void

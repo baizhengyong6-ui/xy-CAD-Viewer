@@ -13,6 +13,7 @@ import {
 import { DESKTOP_SNAP_PX, TOUCH_SNAP_PX } from '../measure/snap'
 import { prepareModelScene } from './modelDisplay'
 import { meshVisible, type ModelGroup } from './modelGroups'
+import { projectVisibleDrawingEdges, type PdfMeshInput } from './modelPdfEdges'
 import { standardViewPose, viewCubeTransform, type StandardViewId, type UpAxis } from './standardViews'
 
 export type ModelPickHandler = (point: Point3) => void
@@ -109,35 +110,48 @@ export class Model3dViewer {
   projectedEdges(): Array<{ x1: number; y1: number; x2: number; y2: number }> {
     if (!this.root) return []
     this.camera.updateMatrixWorld()
-    const segments: Array<{ x1: number; y1: number; x2: number; y2: number }> = []
-    const a = new THREE.Vector3()
-    const b = new THREE.Vector3()
+    this.root.updateMatrixWorld(true)
+    const meshes: PdfMeshInput[] = []
+    const vertex = new THREE.Vector3()
     this.root.traverse((object: THREE.Object3D) => {
       const mesh = object as THREE.Mesh
       if (!mesh.isMesh || !mesh.visible || !mesh.geometry) return
-      mesh.updateMatrixWorld(true)
       const position = mesh.geometry.getAttribute('position')
+      if (!position) return
+      const world = new Float32Array(position.count * 3)
+      for (let i = 0; i < position.count; i += 1) {
+        vertex.set(position.getX(i), position.getY(i), position.getZ(i)).applyMatrix4(mesh.matrixWorld)
+        world[i * 3] = vertex.x
+        world[i * 3 + 1] = vertex.y
+        world[i * 3 + 2] = vertex.z
+      }
       const index = mesh.geometry.getIndex()
-      const seen = new Set<string>()
-      const count = index ? index.count : position.count
-      for (let i = 0; i + 2 < count; i += 3) {
-        const ids = index
-          ? [index.getX(i), index.getX(i + 1), index.getX(i + 2)]
-          : [i, i + 1, i + 2]
-        for (let edge = 0; edge < 3; edge += 1) {
-          const left = ids[edge]
-          const right = ids[(edge + 1) % 3]
-          const key = left < right ? `${left}:${right}` : `${right}:${left}`
-          if (seen.has(key)) continue
-          seen.add(key)
-          a.set(position.getX(left), position.getY(left), position.getZ(left)).applyMatrix4(mesh.matrixWorld).project(this.camera)
-          b.set(position.getX(right), position.getY(right), position.getZ(right)).applyMatrix4(mesh.matrixWorld).project(this.camera)
-          if ((a.z < -1 && b.z < -1) || (a.z > 1 && b.z > 1)) continue
-          segments.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y })
+      const indices = index
+        ? Uint32Array.from({ length: index.count }, (_, i) => index.getX(i))
+        : Uint32Array.from({ length: position.count }, (_, i) => i)
+      const localEdges = mesh.userData.cadEdges as Float32Array | undefined
+      let cadEdges: Float32Array | undefined
+      if (localEdges && localEdges.length >= 6) {
+        cadEdges = new Float32Array(localEdges.length)
+        for (let i = 0; i + 2 < localEdges.length; i += 3) {
+          vertex.set(localEdges[i], localEdges[i + 1], localEdges[i + 2]).applyMatrix4(mesh.matrixWorld)
+          cadEdges[i] = vertex.x
+          cadEdges[i + 1] = vertex.y
+          cadEdges[i + 2] = vertex.z
         }
       }
+      meshes.push({ positions: world, indices, cadEdges })
     })
-    return segments
+    const viewProjection = new THREE.Matrix4().multiplyMatrices(
+      this.camera.projectionMatrix,
+      this.camera.matrixWorldInverse,
+    )
+    return projectVisibleDrawingEdges(meshes, {
+      camera: { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z },
+      viewProjection: viewProjection.elements,
+      width: this.canvas.width,
+      height: this.canvas.height,
+    })
   }
 
   setSnapOptions(options: ModelSnapOptions): void {
@@ -160,8 +174,10 @@ export class Model3dViewer {
       roughness: 0.55,
       side: THREE.DoubleSide,
     })
+    const root = new THREE.Mesh(geometry, material)
+    if (mesh.edges && mesh.edges.length >= 6) root.userData.cadEdges = mesh.edges
     this.groups = []
-    this.setRoot(new THREE.Mesh(geometry, material))
+    this.setRoot(root)
     this.snapIndex = buildSnapIndex({
       positions: mesh.positions,
       indices: mesh.indices,
@@ -190,6 +206,7 @@ export class Model3dViewer {
         side: THREE.DoubleSide,
       })
       const mesh = new THREE.Mesh(geometry, material)
+      if (part.mesh.edges && part.mesh.edges.length >= 6) mesh.userData.cadEdges = part.mesh.edges
       mesh.name = part.name
       mesh.userData.entityIndex = index + 1
       mesh.userData.partId = part.id
