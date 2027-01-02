@@ -7,8 +7,10 @@
 
 use rvt::research::graph_value::Fv;
 use rvt::research::native_form_geometry::{self as nfg, Curve, ExtrusionSolid, FormDocument};
-use rvt::research::native_parameters::{decode_graph_with_limits, GraphLimits};
+use rvt::research::native_parameters::{decode_graph_with_limits, GraphLimits, ObjectGraph};
+use rvt::research::symbol_graphics::{self, Transform};
 use rvt::RevitFile;
+use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
 
 const LIMITS: GraphLimits = GraphLimits {
@@ -21,6 +23,8 @@ const LIMITS: GraphLimits = GraphLimits {
 pub struct FamilyMesh {
     positions: Vec<f32>,
     indices: Vec<u32>,
+    /// Linear RGB per vertex. Empty when the file did not save a material colour.
+    colors: Vec<f32>,
 }
 
 #[wasm_bindgen]
@@ -38,6 +42,11 @@ impl FamilyMesh {
     #[wasm_bindgen(getter, js_name = triangleCount)]
     pub fn triangle_count(&self) -> u32 {
         (self.indices.len() / 3) as u32
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn colors(&self) -> Vec<f32> {
+        self.colors.clone()
     }
 }
 
@@ -81,6 +90,7 @@ fn rebuild(bytes: &[u8]) -> Result<FamilyMesh, String> {
 
     let mut positions = Vec::new();
     let mut indices = Vec::new();
+    let mut colors = Vec::new();
     for id in forms.extrusion_ids() {
         let Ok(extrusion) = forms.extrusion(id) else {
             continue;
@@ -94,9 +104,134 @@ fn rebuild(bytes: &[u8]) -> Result<FamilyMesh, String> {
         tessellate_extrusion(&solid, &mut positions, &mut indices);
     }
     if indices.is_empty() {
+        tessellate_instances(&mut file, &document, &mut positions, &mut indices, &mut colors)?;
+    }
+    if indices.is_empty() {
         tessellate_form(&form_points, &mut positions, &mut indices);
     }
-    Ok(FamilyMesh { positions, indices })
+    if colors.len() != positions.len() {
+        colors.clear();
+    }
+    Ok(FamilyMesh {
+        positions,
+        indices,
+        colors,
+    })
+}
+
+/// Place each family instance whose symbol saved a solid. The host family
+/// `bricks.rfa` stores four such instances, each with its own length and
+/// direction. Nested profile instances have no solid and are left out.
+fn tessellate_instances(
+    file: &mut RevitFile,
+    document: &nfg::Document,
+    positions: &mut Vec<f32>,
+    indices: &mut Vec<u32>,
+    colors: &mut Vec<f32>,
+) -> Result<(), String> {
+    let mut graphs = BTreeMap::<u64, ObjectGraph>::new();
+    let mut instances = Vec::new();
+    let mut materials = BTreeMap::<u64, [f32; 3]>::new();
+    nfg::walk(file, document, &[102, 103], |entry| {
+        if entry.class == Some("GElement") {
+            if let Ok(graph) = decode_graph_with_limits(entry.body, &document.registry, &LIMITS) {
+                graphs.insert(entry.id, graph);
+            }
+        }
+        if entry.class == Some("FamilyInstance") {
+            instances.push(entry.id);
+        }
+        if entry.class == Some("MaterialElem") {
+            if let Ok(graph) = decode_graph_with_limits(entry.body, &document.registry, &LIMITS) {
+                if let Some(color) = material_color(&graph) {
+                    materials.insert(entry.id, color);
+                }
+            }
+        }
+        Ok(())
+    })
+    .map_err(|error| error.to_string())?;
+    for id in instances {
+        let Some(graph) = graphs.get(&id) else {
+            continue;
+        };
+        let Some((symbol, transform)) = symbol_graphics::instance_symbol(graph) else {
+            continue;
+        };
+        let Some(symbol_graph) = graphs.get(&symbol) else {
+            continue;
+        };
+        let graphic = symbol_graphics::decode(symbol_graph);
+        if graphic.triangles.is_empty() {
+            continue;
+        }
+        let color = symbol_color(symbol_graph, &materials).unwrap_or([0.77, 0.82, 0.78]);
+        let base = (positions.len() / 3) as u32;
+        for vertex in &graphic.vertices {
+            let world = apply_transform(&transform, *vertex);
+            positions.extend(world.iter().map(|value| *value as f32));
+            colors.extend(color);
+        }
+        for triangle in &graphic.triangles {
+            indices.extend([base + triangle[0], base + triangle[1], base + triangle[2]]);
+        }
+    }
+    Ok(())
+}
+
+fn material_color(graph: &ObjectGraph) -> Option<[f32; 3]> {
+    let material = graph.objects.iter().find(|object| object.class_name == "Material")?;
+    let packed = material
+        .fields
+        .get("m_color")
+        .and_then(|value| value.as_u64().or_else(|| value.as_i64().and_then(|n| u64::try_from(n).ok())))?;
+    let [red, green, blue, 0] = (packed as u32).to_le_bytes() else {
+        return None;
+    };
+    Some([
+        f32::from(red) / 255.0,
+        f32::from(green) / 255.0,
+        f32::from(blue) / 255.0,
+    ])
+}
+
+fn symbol_color(graph: &ObjectGraph, materials: &BTreeMap<u64, [f32; 3]>) -> Option<[f32; 3]> {
+    for object in &graph.objects {
+        if object.class_name != "Face" {
+            continue;
+        }
+        let Some(style) = element_id(object.fields.get("m_renderStyleId")?) else {
+            continue;
+        };
+        if let Some(color) = materials.get(&style) {
+            return Some(*color);
+        }
+    }
+    None
+}
+
+fn element_id(value: &Fv) -> Option<u64> {
+    let raw = value
+        .get("m_id")
+        .and_then(|inner| {
+            inner
+                .get("m_id")
+                .and_then(Fv::as_i64)
+                .or_else(|| inner.get("m_id64").and_then(Fv::as_i64))
+                .or_else(|| inner.get("m_id").and_then(Fv::as_u64).map(|n| n as i64))
+                .or_else(|| inner.get("m_id64").and_then(Fv::as_u64).map(|n| n as i64))
+        })
+        .or_else(|| value.as_i64())
+        .or_else(|| value.as_u64().map(|n| n as i64))?;
+    u64::try_from(raw).ok()
+}
+
+fn apply_transform(transform: &Transform, point: [f64; 3]) -> [f64; 3] {
+    [
+        transform[0][0] * point[0] + transform[0][1] * point[1] + transform[0][2] * point[2] + transform[0][3],
+        transform[1][0] * point[0] + transform[1][1] * point[1] + transform[1][2] * point[2] + transform[1][3],
+        transform[2][0] * point[0] + transform[2][1] * point[1] + transform[2][2] * point[2] + transform[2][3],
+    ]
 }
 
 fn form_control_points(graph: &rvt::research::native_parameters::ObjectGraph) -> Vec<[f64; 3]> {

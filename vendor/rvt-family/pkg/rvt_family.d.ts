@@ -5,6 +5,7 @@ export class FamilyMesh {
     private constructor();
     free(): void;
     [Symbol.dispose](): void;
+    readonly colors: Float32Array;
     readonly indices: Uint32Array;
     readonly positions: Float32Array;
     readonly triangleCount: number;
@@ -24,6 +25,7 @@ export interface InitOutput {
     readonly familymesh_positions: (a: number) => [number, number];
     readonly familymesh_indices: (a: number) => [number, number];
     readonly familymesh_triangleCount: (a: number) => number;
+    readonly familymesh_colors: (a: number) => [number, number];
     readonly familyMesh: (a: number, b: number) => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;

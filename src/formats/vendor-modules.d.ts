@@ -65,6 +65,7 @@ declare module '*/rvt_family.js' {
   export function familyMesh(bytes: Uint8Array): {
     positions: Float32Array
     indices: Uint32Array
+    colors: Float32Array
     triangleCount: number
   } | undefined
 }

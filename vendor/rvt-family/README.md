@@ -7,8 +7,10 @@ The reader is [rvt-rs](https://github.com/DrunkOnJava/rvt-rs) at commit
 `1778255`, Apache-2.0. This crate tessellates:
 
 - `ExtrusionElem` sketches that rvt-rs rebuilds into solids
+- placed family instances whose symbol saved a solid, including the four
+  brick instances in `bricks.rfa`, each with its own placement and material colour
 - a conceptual `FormElem` whose control points describe two matching end
-  profiles, as in `bricks.rfa`
+  profiles, used only when the file has neither extrusions nor placed solids
 
 Revit 2013 families, including `empty.rfa`, are outside the family record
 reader and stay on the embedded preview.
