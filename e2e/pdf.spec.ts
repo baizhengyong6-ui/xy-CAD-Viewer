@@ -93,6 +93,8 @@ test('SolidWorks drawing PDF stays a white vector page', async ({ page }) => {
   expect(pdfText).toMatch(/1190\.|841\./)
   expect(pdfText).toMatch(/\sm\n|\sl\n|\sS\n/)
   expect(pdfText.includes('/Subtype /Image')).toBe(false)
+  expect(pdfText).toContain('NotoSansSC')
+  expect(pdfText.includes('%EVp')).toBe(false)
 })
 
 test('3D model PDF exports visible vector edges instead of the triangle mesh', async ({ page }) => {
@@ -115,6 +117,8 @@ test('3D model PDF exports visible vector edges instead of the triangle mesh', a
   expect(pdfText).toContain('MediaBox')
   expect(pdfText).toMatch(/\sm\n|\sl\n|\sS\n/)
   expect(pdfText.includes('/Subtype /Image')).toBe(false)
+  expect(pdfText).toContain('NotoSansSC')
+  expect(pdfText.includes('%EVp')).toBe(false)
   const lineCount = (pdfText.match(/\sl\n/g) ?? []).length
   expect(lineCount).toBeGreaterThan(80)
   expect(lineCount).toBeLessThan(9000)

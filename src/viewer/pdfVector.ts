@@ -1,3 +1,4 @@
+import type { jsPDF } from 'jspdf'
 import type { PlotBox } from './exportRegion'
 
 export type PdfPaper = 'a4' | 'a3' | 'a0'
@@ -27,6 +28,57 @@ const PAPER_MM: Record<PdfPaper, { short: number; long: number }> = {
 }
 
 const MARGIN_MM = 8
+const PDF_FONT_FILE = 'NotoSansSC-Regular.ttf'
+const PDF_FONT_NAME = 'NotoSansSC'
+
+let cachedPdfFont: Uint8Array | null | undefined
+
+function needsUnicodeFont(text: string): boolean {
+  for (const char of text) {
+    if ((char.codePointAt(0) ?? 0) > 0xff) return true
+  }
+  return false
+}
+
+function asciiPdfText(text: string): string {
+  return text.replaceAll('览图', 'Lantu').replace(/[^\u0020-\u007e]/g, '')
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, Math.min(bytes.length, i + 0x8000)))
+  }
+  return btoa(binary)
+}
+
+export function providePdfFontBytes(bytes: Uint8Array | null): void {
+  cachedPdfFont = bytes
+}
+
+async function loadPdfFontBytes(): Promise<Uint8Array | null> {
+  if (cachedPdfFont !== undefined) return cachedPdfFont
+  cachedPdfFont = null
+  if (typeof window === 'undefined') return cachedPdfFont
+  try {
+    const href = new URL(`${import.meta.env.BASE_URL}cad-data/fonts/${PDF_FONT_FILE}`, window.location.href).href
+    const response = await fetch(href)
+    if (response.ok) cachedPdfFont = new Uint8Array(await response.arrayBuffer())
+  } catch {
+    cachedPdfFont = null
+  }
+  return cachedPdfFont
+}
+
+async function preparePdfText(pdf: jsPDF, texts: string[]): Promise<(text: string) => string> {
+  if (!texts.some(needsUnicodeFont)) return (text) => text
+  const bytes = await loadPdfFontBytes()
+  if (!bytes) return asciiPdfText
+  pdf.addFileToVFS(PDF_FONT_FILE, bytesToBase64(bytes))
+  pdf.addFont(PDF_FONT_FILE, PDF_FONT_NAME, 'normal', undefined, 'Identity-H')
+  pdf.setFont(PDF_FONT_NAME)
+  return (text) => text
+}
 
 export function paperSize(paper: PdfPaper, landscape: boolean): { width: number; height: number } {
   const size = PAPER_MM[paper]
@@ -172,6 +224,7 @@ export async function renderVectorPdf(
   pdf.setDrawColor(20, 20, 20)
   pdf.setTextColor(20, 20, 20)
   pdf.setLineWidth(0.18)
+  const encodeText = await preparePdfText(pdf, [footer, ...paths.flatMap((path) => (path.text ? [path.text] : []))])
 
   const map = (point: { x: number; y: number }) => ({
     x: layout.originX + (point.x - box.minX) * layout.mmPerUnit,
@@ -218,10 +271,10 @@ export async function renderVectorPdf(
     } else if (path.kind === 'text' && path.points && path.text) {
       const at = map(path.points[0])
       pdf.setFontSize(Math.max(6, (path.height ?? 2.5) * layout.mmPerUnit * 2.2))
-      pdf.text(path.text, at.x, at.y)
+      pdf.text(encodeText(path.text), at.x, at.y)
     }
   }
   pdf.setFontSize(9)
-  pdf.text(footer, MARGIN_MM, layout.pageHeight - 4)
+  pdf.text(encodeText(footer), MARGIN_MM, layout.pageHeight - 4)
   return new Uint8Array(pdf.output('arraybuffer'))
 }
