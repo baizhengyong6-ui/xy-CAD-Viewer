@@ -310,6 +310,52 @@ select, .scale-row input {
   min-height: 0;
   position: relative;
 }
+.plan-sheet,
+.schedule-sheet {
+  position: absolute;
+  inset: 2.4rem 0 0 0;
+  z-index: 3;
+  overflow: auto;
+  background: #fff;
+  color: #1a1a1a;
+  padding: 0.6rem;
+}
+.plan-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+.plan-bar button {
+  background: #f4f4f4;
+  color: #1a1a1a;
+  border-color: #bbb;
+}
+.plan-bar button.on {
+  background: #e2a23a;
+  color: #2a1c08;
+}
+.plan-svg svg {
+  width: 100%;
+  height: auto;
+  background: #fff;
+}
+.schedule-sheet,
+.plan-sheet {
+  color: #1a1a1a;
+}
+.schedule-sheet table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+.schedule-sheet th,
+.schedule-sheet td {
+  border-bottom: 1px solid #ddd;
+  text-align: left;
+  padding: 0.25rem 0.4rem;
+}
 .model-toolbar {
   display: flex;
   flex-wrap: wrap;

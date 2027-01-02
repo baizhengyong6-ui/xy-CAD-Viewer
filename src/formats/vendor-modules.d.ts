@@ -58,6 +58,11 @@ declare module '*/rvt.js' {
     build?: string
     title?: string
   }
+  export function elementInfoPanel(model: unknown, entityIndex: number): unknown
+  export function savedParameters(bytes: Uint8Array, ids: Float64Array, limits: unknown): string
+  export function buildSchedule(model: unknown): unknown
+  export function scheduleCsv(model: unknown, kind: string, metric: boolean, excel: boolean): string
+  export function renderPlanSvg(model: unknown, options: unknown): string
 }
 
 declare module '*/rvt_family.js' {

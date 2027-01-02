@@ -349,6 +349,9 @@ const hint = computed(() => {
   if (cad.state.model && (cad.state.tool === 'distance' || cad.state.tool === 'angle' || cad.state.tool === 'point')) {
     return t('model.measureHint')
   }
+  if (cad.state.drawing && (cad.state.tool === 'distance' || cad.state.tool === 'area' || cad.state.tool === 'angle')) {
+    return t('drawing.measureHint')
+  }
   return t(`measure.hints.${cad.state.tool}`)
 })
 
@@ -803,6 +806,23 @@ function openedLabel(openedAt: number): string {
               {{ viewLabel(view) }}
             </button>
             <button
+              v-if="cad.state.scheduleRows.length > 0 || cad.state.scheduleNote"
+              type="button"
+              data-testid="revit-plan"
+              @click="cad.showRevitPlan(-1)"
+            >
+              {{ t('revit.plan') }}
+            </button>
+            <button
+              v-if="cad.state.scheduleRows.length > 0 || cad.state.scheduleNote"
+              type="button"
+              data-testid="revit-schedule"
+              :class="{ on: cad.state.showSchedule }"
+              @click="cad.toggleSchedule()"
+            >
+              {{ t('revit.schedule') }}
+            </button>
+            <button
               type="button"
               data-testid="model-wireframe"
               :class="{ on: cad.state.model?.wireframe }"
@@ -915,6 +935,45 @@ function openedLabel(openedAt: number): string {
               </div>
             </div>
           </div>
+          <div v-if="cad.state.planSvg || cad.state.planNote" class="plan-sheet" data-testid="revit-plan-view">
+            <div class="plan-bar">
+              <button type="button" data-testid="plan-all" :class="{ on: cad.state.planStorey < 0 }" @click="cad.showRevitPlan(-1)">
+                {{ t('revit.allStoreys') }}
+              </button>
+              <button
+                v-for="(storey, index) in cad.state.model?.storeys ?? []"
+                :key="storey"
+                type="button"
+                :data-testid="`plan-storey-${index}`"
+                :class="{ on: cad.state.planStorey === index }"
+                @click="cad.showRevitPlan(index)"
+              >
+                {{ storey }}
+              </button>
+              <button type="button" data-testid="plan-close" @click="cad.closeRevitPlan()">{{ t('revit.closePlan') }}</button>
+            </div>
+            <p v-if="cad.state.planNote" class="muted" data-testid="plan-note">{{ cad.state.planNote }}</p>
+            <div v-else class="plan-svg" data-testid="plan-svg" v-html="cad.state.planSvg" />
+          </div>
+          <div v-if="cad.state.showSchedule" class="schedule-sheet" data-testid="revit-schedule-view">
+            <div class="plan-bar">
+              <strong>{{ t('revit.schedule') }}</strong>
+              <button type="button" data-testid="schedule-csv" :disabled="cad.state.scheduleRows.length === 0" @click="cad.exportScheduleCsv()">
+                {{ t('revit.exportSchedule') }}
+              </button>
+            </div>
+            <p v-if="cad.state.scheduleNote" class="muted">{{ cad.state.scheduleNote }}</p>
+            <table v-else>
+              <thead>
+                <tr><th>{{ t('properties.elementName') }}</th><th>{{ t('properties.category') }}</th><th>{{ t('properties.storey') }}</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in cad.state.scheduleRows" :key="row.entityIndex">
+                  <td>{{ row.name }}</td><td>{{ row.category }}</td><td>{{ row.storey }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
           <div ref="modelHost" class="model-canvas" data-testid="model-canvas-host">
             <div class="view-cube" data-testid="view-cube" :style="{ transform: cad.state.model?.cubeCss }">
               <button type="button" class="cube-face front" data-testid="cube-front" @click="cad.setStandardView('front')">{{ t('model.views.front') }}</button>
@@ -992,6 +1051,13 @@ function openedLabel(openedAt: number): string {
           <p v-else-if="cad.state.selectionCount > 1" class="muted">
             {{ t('properties.multiple', { count: cad.state.selectionCount }) }}
           </p>
+          <div v-if="cad.state.partRows.length" data-testid="part-list">
+            <h3>{{ t('revit.parts') }}</h3>
+            <button type="button" data-testid="parts-csv" @click="cad.exportPartListCsv()">{{ t('revit.exportParts') }}</button>
+            <ul>
+              <li v-for="row in cad.state.partRows" :key="row.name">{{ row.name }} × {{ row.count }}</li>
+            </ul>
+          </div>
           <dl v-if="cad.state.properties.length" data-testid="properties">
             <template v-for="row in cad.state.properties" :key="row.key + row.value">
               <dt>{{ propLabel(row) }}</dt>

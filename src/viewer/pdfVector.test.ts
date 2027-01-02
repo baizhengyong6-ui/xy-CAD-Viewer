@@ -43,4 +43,17 @@ describe('vector PDF layout', () => {
     expect(text).toMatch(/\sm\n|\sl\n|\sS\n/)
     expect(text.includes('/Subtype /Image')).toBe(false)
   })
+
+  it('falls back to ASCII footer text when the Chinese font is unavailable', async () => {
+    const bytes = await renderVectorPdf(
+      [{ kind: 'line', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }],
+      { minX: 0, minY: 0, maxX: 100, maxY: 20 },
+      { paper: 'a4', scale: 'fit' },
+      4,
+      'nist_ftc_06.sldprt · 览图',
+    )
+    const text = new TextDecoder('latin1').decode(bytes)
+    expect(text).toContain('Lantu')
+    expect(text.includes('%EVp')).toBe(false)
+  })
 })
