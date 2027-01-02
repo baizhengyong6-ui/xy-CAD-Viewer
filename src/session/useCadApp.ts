@@ -869,6 +869,12 @@ export function useCadApp() {
       state.selectionCount = 0
       return
     }
+    if (state.drawing) {
+      const session = drawingSessions.get(state.activeTabId)
+      state.properties = session?.metadata ?? []
+      state.selectionCount = 0
+      return
+    }
     const current = view()
     if (!current || !state.hasDrawing) {
       state.properties = []

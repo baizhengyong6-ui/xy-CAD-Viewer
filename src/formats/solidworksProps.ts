@@ -57,11 +57,48 @@ export function propertiesFromXml(xml: string): SolidWorksProperty[] {
     if (!name) continue
     const value = match[2].replace(/<[^>]+>/g, '').trim()
     if (!value) continue
-    if (/^SW_?Units/i.test(name) || /MassProp/i.test(name)) continue
-    if (/^SW-All |^SW-Config-|Active sheet|IsCP/i.test(name)) continue
-    rows.push({ key: name, value: decodeXml(value) })
+    const decoded = decodeXml(value)
+    if (!isReadableProperty(name, decoded)) continue
+    rows.push({ key: name, value: decoded })
   }
   return rows
+}
+
+const READABLE_PROPERTIES = new Set([
+  'SWFormatSize',
+  'SW-File Name',
+  'SW-File Title',
+  'SW-BOM Part Number',
+  'SW-Folder Name',
+  'SW-Short Date',
+  'SW-Long Date',
+  'SW-Configuration Name',
+  'SW-Created Date',
+  'SW-Last Saved Date',
+  'SW-Last Saved By',
+  'SW-Template Size',
+  'SW-Sheet Scale',
+  'SW-Sheet Format Size',
+  'SW-Current Sheet',
+  'SW-Total Sheets',
+  'SW-Sheet Name',
+  'SW-Author',
+  'SW-Keywords',
+  'SW-Comments',
+  'SW-Title',
+  'SW-Subject',
+  'Part Number',
+  'Revision',
+  'Description',
+])
+
+function isReadableProperty(name: string, value: string): boolean {
+  if (!READABLE_PROPERTIES.has(name)) return false
+  if (value.includes('@')) return false
+  if (name === 'SW-Configuration Name' && /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/i.test(value)) {
+    return false
+  }
+  return true
 }
 
 function decodeXml(value: string): string {
