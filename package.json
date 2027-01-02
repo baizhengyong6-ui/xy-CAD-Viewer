@@ -5,6 +5,8 @@
   "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
+    "postinstall": "node scripts/patch-libredwg.mjs",
+    "pretest": "node scripts/patch-libredwg.mjs",
     "predev": "node scripts/copy-runtime.mjs",
     "prebuild": "node scripts/copy-runtime.mjs",
     "dev": "vite --host 127.0.0.1 --port 43123 --strictPort",

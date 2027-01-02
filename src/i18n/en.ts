@@ -308,6 +308,7 @@ export default {
   },
   errors: {
     open: 'Could not open this drawing. DWG uses LibreDWG, so some versions and entities will not read.',
+    emptyDrawing: 'This drawing opened, but no drawable entities were read. The file may be damaged, or it may contain nothing that can be shown.',
     type: 'Choose a DWG, DXF, SolidWorks (.sldprt / .sldasm / .slddrw), or Revit (.rvt / .rfa / .rte) file.',
     nativeOpen: 'Could not open this SolidWorks or Revit file.',
     nativeCorrupt: 'This SolidWorks or Revit file is damaged, or its internal structure could not be read.',

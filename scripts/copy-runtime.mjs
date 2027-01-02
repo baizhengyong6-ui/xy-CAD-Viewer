@@ -1,10 +1,19 @@
 import { cpSync, mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { spawnSync } from 'node:child_process'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const dest = resolve(root, 'public/workers')
 mkdirSync(dest, { recursive: true })
+
+const patched = spawnSync(process.execPath, [resolve(root, 'scripts/patch-libredwg.mjs')], {
+  cwd: root,
+  stdio: 'inherit',
+})
+if (patched.status !== 0) {
+  process.exit(patched.status ?? 1)
+}
 
 const files = [
   [
